@@ -179,8 +179,9 @@ type selectModel struct {
 
 // agentsLoadedMsg is sent when agents are fetched from the gateway.
 type agentsLoadedMsg struct {
-	result *protocol.AgentsListResult
-	err    error
+	result  *protocol.AgentsListResult
+	err     error
+	timedOut bool // set when a sync retry loop exhausted its attempts
 }
 
 // agentDeletedMsg is sent when a delete-agent RPC completes. err is
@@ -291,7 +292,7 @@ func (m selectModel) waitForSync(name, id string, created bool) tea.Cmd {
 		}
 		// Exhausted retries; do one final load regardless.
 		result, err := m.backend.ListAgents(context.Background())
-		return agentsLoadedMsg{result: result, err: err}
+		return agentsLoadedMsg{result: result, err: err, timedOut: true}
 	}
 }
 
@@ -446,6 +447,7 @@ func (m selectModel) Update(msg tea.Msg) (selectModel, tea.Cmd) {
 	case agentsLoadedMsg:
 		m.loading = false
 		if m.syncing {
+			syncName := m.syncName
 			m.syncing = false
 			m.syncName = ""
 			m.syncOp = ""
@@ -460,6 +462,14 @@ func (m selectModel) Update(msg tea.Msg) (selectModel, tea.Cmd) {
 			m.deleting = false
 			m.deleteErr = nil
 			m.keepFiles = true
+			// If the sync retries were exhausted before the gateway
+			// caught up, surface a warning so the user isn't left
+			// wondering why the agent they just created/deleted
+			// isn't in the list. The agent will appear on the next
+			// visit — no manual reload needed.
+			if msg.timedOut {
+				m.err = fmt.Errorf("%q may take a moment to appear — returning to the picker will refresh the list", syncName)
+			}
 		}
 		if msg.err != nil {
 			m.err = msg.err
