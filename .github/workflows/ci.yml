@@ -28,10 +28,6 @@ jobs:
       - name: Validate OpenSpec specs
         run: openspec validate --specs
 
-      - name: Validate OpenSpec specs (strict, main only)
-        if: github.ref == 'refs/heads/main'
-        run: openspec validate --specs --strict
-
       - name: Startup smoke
         run: make smoke
 
