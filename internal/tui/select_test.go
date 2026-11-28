@@ -225,6 +225,8 @@ func TestSelectModel_WorkspaceManualEditStopsAutoSuggest(t *testing.T) {
 
 func TestSelectModel_AgentCreatedSuccess(t *testing.T) {
 	m := newSelectModel(nil, false, false, nil, false, "")
+	// Seed the picker so loading=false before we create.
+	m = loadAgents(m, protocol.AgentSummary{ID: "existing", Name: "Existing"})
 	m.subState = subStateCreate
 	m.creating = true
 
@@ -235,14 +237,51 @@ func TestSelectModel_AgentCreatedSuccess(t *testing.T) {
 	if m.creating {
 		t.Error("expected creating to be false")
 	}
-	if m.subState != subStateList {
-		t.Error("expected subState to return to list")
+	// After a successful create the picker stays in the create substate
+	// and begins syncing while retrying ListAgents until the gateway
+	// indexes the new agent.
+	if m.subState != subStateCreate {
+		t.Errorf("expected subState to stay in create form during sync, got %v", m.subState)
+	}
+	if !m.syncing {
+		t.Error("expected syncing to be true after create")
+	}
+	if m.syncName != "new-agent" {
+		t.Errorf("syncName = %q, want %q", m.syncName, "new-agent")
+	}
+	if m.syncOp != "created" {
+		t.Errorf("syncOp = %q, want %q", m.syncOp, "created")
 	}
 	if m.newAgentID != "new-agent" {
 		t.Errorf("newAgentID = %q, want %q", m.newAgentID, "new-agent")
 	}
-	if !m.loading {
-		t.Error("expected loading to be true (agent list reload)")
+	// loading should be false; the sync uses syncing, not the initial
+	// loading flag.
+	if m.loading {
+		t.Error("expected loading=false (sync is in progress, not initial load)")
+	}
+
+	// Now deliver the agentsLoadedMsg produced by the sync — it should
+	// clear syncing, transition to the list, and auto-select the new
+	// agent.
+	m, _ = m.Update(agentsLoadedMsg{
+		result: &protocol.AgentsListResult{
+			DefaultID: "existing",
+			MainKey:   "existing",
+			Agents: []protocol.AgentSummary{
+				{ID: "existing", Name: "Existing"},
+				{ID: "new-agent", Name: "New Agent"},
+			},
+		},
+	})
+	if m.syncing {
+		t.Error("expected syncing=false after agentsLoadedMsg")
+	}
+	if m.subState != subStateList {
+		t.Errorf("expected subState to return to list after sync, got %v", m.subState)
+	}
+	if !m.selected {
+		t.Error("expected new agent to be auto-selected after sync")
 	}
 }
 
@@ -737,6 +776,8 @@ func TestSelectModel_ConfirmDeleteIgnoredWithoutMatch(t *testing.T) {
 
 func TestSelectModel_AgentDeletedSuccessReloads(t *testing.T) {
 	m := newSelectModel(nil, false, false, nil, false, "")
+	// Seed the picker so loading=false before we delete.
+	m = loadAgents(m, protocol.AgentSummary{ID: "alpha", Name: "Alpha"})
 	m.subState = subStateConfirmDelete
 	m.deleting = true
 	m.pendingDeleteID = "alpha"
@@ -744,17 +785,54 @@ func TestSelectModel_AgentDeletedSuccessReloads(t *testing.T) {
 
 	m, _ = m.Update(agentDeletedMsg{name: "Alpha"})
 
-	if m.subState != subStateList {
-		t.Errorf("subState = %v, want subStateList", m.subState)
+	// After a successful delete the picker stays in the confirm
+	// substate and begins syncing while retrying ListAgents until
+	// the gateway drops the agent from its index.
+	if m.subState != subStateConfirmDelete {
+		t.Errorf("expected subState to stay in confirm form during sync, got %v", m.subState)
 	}
-	if !m.loading {
-		t.Error("expected loading=true (reload) after successful delete")
+	if !m.syncing {
+		t.Error("expected syncing to be true after delete")
 	}
-	if m.pendingDeleteID != "" || m.pendingDeleteName != "" {
-		t.Error("expected pending fields cleared on success")
+	if m.syncName != "Alpha" {
+		t.Errorf("syncName = %q, want %q", m.syncName, "Alpha")
+	}
+	if m.syncOp != "deleted" {
+		t.Errorf("syncOp = %q, want %q", m.syncOp, "deleted")
 	}
 	if m.deleting {
 		t.Error("expected deleting=false on success")
+	}
+	if m.loading {
+		t.Error("expected loading=false (sync is in progress, not initial load)")
+	}
+	// Pending fields are kept during sync so the view can still
+	// render the agent name; they are cleared when agentsLoadedMsg
+	// arrives.
+	if m.pendingDeleteID != "alpha" || m.pendingDeleteName != "Alpha" {
+		t.Error("expected pending fields preserved during sync")
+	}
+
+	// Now deliver the agentsLoadedMsg produced by the sync — it should
+	// clear syncing, transition to the list, and clear delete form state.
+	m, _ = m.Update(agentsLoadedMsg{
+		result: &protocol.AgentsListResult{
+			DefaultID: "",
+			MainKey:   "",
+			Agents:    []protocol.AgentSummary{},
+		},
+	})
+	if m.syncing {
+		t.Error("expected syncing=false after agentsLoadedMsg")
+	}
+	if m.subState != subStateList {
+		t.Errorf("subState = %v, want subStateList", m.subState)
+	}
+	if m.pendingDeleteID != "" || m.pendingDeleteName != "" {
+		t.Error("expected pending fields cleared after sync completes")
+	}
+	if m.deleting {
+		t.Error("expected deleting=false after sync")
 	}
 }
 

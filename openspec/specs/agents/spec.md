@@ -240,9 +240,15 @@ and seeds an `IDENTITY.md` file in the workspace.
   with defaults under `~/.lucinate/agents/<connection>/<agent>/`. Users edit those files on disk to
   customise the agent's identity and behaviour — see the `connections` spec (OpenAI agent storage).
 
-On success the agent list SHALL be reloaded and the new agent SHALL be auto-selected (see the
-auto-selection requirement). On failure the form SHALL stay open and the error SHALL be shown so
-the user can correct and retry.
+On success the picker SHALL enter a syncing state instead of immediately reloading. During
+syncing the create form SHALL remain visible with a "Syncing `<name>` with gateway..." status
+line, and `ListAgents` SHALL be retried up to 10 times with progressive 100ms–1000ms backoff
+until the new agent appears in the list. On the first successful retry the list SHALL load and
+the new agent SHALL be auto-selected. If all retries are exhausted, an inline warning SHALL be
+shown on the list view.
+
+On failure the form SHALL stay open and the error SHALL be shown so the user can correct and
+retry.
 
 #### Scenario: OpenClaw create with workspace
 
@@ -259,7 +265,12 @@ the user can correct and retry.
 #### Scenario: Create succeeds
 
 - **WHEN** agent creation succeeds
-- **THEN** the agent list is reloaded and the new agent is auto-selected
+- **THEN** the picker enters a syncing state with a "Syncing `<name>` with gateway..." spinner, retrying `ListAgents` until the agent appears, then the list loads and the new agent is auto-selected
+
+#### Scenario: Create sync retries exhausted
+
+- **WHEN** agent creation succeeds but `ListAgents` does not return the new agent within 10 retries
+- **THEN** an inline warning `"<name>" may take a moment to appear — returning to the picker will refresh the list` is shown on the list view
 
 #### Scenario: Create fails
 
@@ -294,8 +305,14 @@ The following behaviours SHALL hold:
 - **Plain `d` is not bound** inside the substate because it's a printable character the user might
   type as part of the agent name.
 
-`agentDeletedMsg` SHALL carry the result. On success the picker SHALL clear pending state and
-reload via `loadAgents()`. On error `pendingDeleteName` SHALL be preserved so the user can retry
+`agentDeletedMsg` SHALL carry the result. On success the picker SHALL enter a syncing state
+instead of immediately reloading. During syncing the confirm-delete form SHALL remain visible
+with a "Syncing `<name>` with gateway..." status line, and `ListAgents` SHALL be retried up
+to 10 times with progressive 100ms–1000ms backoff until the deleted agent disappears from the
+list. On the first successful retry the list SHALL load. If all retries are exhausted, an
+inline warning SHALL be shown on the list view.
+
+On error `pendingDeleteName` SHALL be preserved so the user can retry
 without retyping; `deleteErr` SHALL surface inline. Keystrokes SHALL be ignored while
 `m.deleting` is true — the network call has already left.
 
@@ -338,7 +355,12 @@ The destructive vs preserve interpretation is per-backend:
 #### Scenario: Delete succeeds
 
 - **WHEN** `agentDeletedMsg` reports success
-- **THEN** the picker clears pending state and reloads via `loadAgents()`
+- **THEN** the picker enters a syncing state with a "Syncing `<name>` with gateway..." spinner, retrying `ListAgents` until the deleted agent disappears, then the list loads
+
+#### Scenario: Delete sync retries exhausted
+
+- **WHEN** `agentDeletedMsg` reports success but `ListAgents` still returns the deleted agent within 10 retries
+- **THEN** an inline warning `"<name>" may take a moment to appear — returning to the picker will refresh the list` is shown on the list view
 
 #### Scenario: Delete fails
 
