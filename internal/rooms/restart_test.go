@@ -8,8 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lucinate-ai/lucinate/internal/backend/hermes/rpc"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 )
 
 // ── /restart, and creating against an id the gateway refuses ─────────────────
@@ -88,10 +87,10 @@ func TestCreate_GivesUpAfterTheAttemptBudget(t *testing.T) {
 }
 
 func TestIsRoomIDConflict_MatchesOnlyTheGatewayConflictCode(t *testing.T) {
-	if !IsRoomIDConflict(&rpc.RPCError{Code: RoomIDConflictCode, Message: "room_id belongs to a disbanded room"}) {
+	if !IsRoomIDConflict(&GatewayError{Code: RoomIDConflictCode, Message: "room_id belongs to a disbanded room"}) {
 		t.Error("code 4110 must read as a room-id conflict")
 	}
-	if IsRoomIDConflict(&rpc.RPCError{Code: 4001, Message: "roster is invalid"}) {
+	if IsRoomIDConflict(&GatewayError{Code: 4001, Message: "roster is invalid"}) {
 		t.Error("a roster refusal must not be retried with another id")
 	}
 	if IsRoomIDConflict(errors.New("read tcp: connection reset")) {

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
 )
 
 func stateWith(room rooms.Room, pending ...rooms.PendingAction) rooms.StateResult {

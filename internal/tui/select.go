@@ -132,7 +132,7 @@ type selectModel struct {
 	// themselves leave this false.
 	showConnections bool
 
-	// showRooms mirrors backend.Capabilities.Rooms. When true the picker
+	// showRooms reports whether the backend implements backend.RoomsBackend. When true the picker
 	// carries a rooms entry above the profiles — rooms are the product, and
 	// a connection that cannot host them must not show a dead row.
 	showRooms bool
@@ -247,7 +247,7 @@ func newSelectModel(b backend.Backend, hideHints, showConnections bool, activeCo
 		caps := b.Capabilities()
 		useWorkspace = caps.AgentWorkspace
 		allowAgentMgmt = caps.AgentManagement
-		showRooms = caps.Rooms
+		_, showRooms = b.(backend.RoomsBackend)
 	}
 	l := list.New(nil, agentDelegate{}, 0, 0)
 	l.Title = "Select an agent"
@@ -830,7 +830,7 @@ func (m selectModel) TriggerAction(id string) (selectModel, tea.Cmd) {
 		if m.loading {
 			return m, nil
 		}
-		if m.backend == nil || !m.backend.Capabilities().Rooms {
+		if _, ok := m.backend.(backend.RoomsBackend); !ok {
 			m.err = fmt.Errorf("rooms are not available on this connection — rooms need a Hermes gateway")
 			return m, nil
 		}

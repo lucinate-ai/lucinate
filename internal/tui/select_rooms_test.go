@@ -1,22 +1,31 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/a3tai/openclaw-go/protocol"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/lucinate-ai/lucinate/internal/rooms"
 )
 
 // The agent picker is the first screen after a connection, so the rooms
 // surface has to be one keystroke from there — but only on a connection that
 // actually hosts rooms, and never by navigating on the owner's behalf.
 
-func roomsBackend() *fakeBackend {
-	b := newFakeBackend()
-	b.caps.Rooms = true
-	return b
+// roomsFakeBackend is a fake backend that hosts rooms.
+type roomsFakeBackend struct{ *fakeBackend }
+
+func (roomsFakeBackend) OpenRooms(context.Context) (*rooms.Client, error) {
+	return nil, errors.New("not dialled in this test")
+}
+
+func roomsBackend() roomsFakeBackend {
+	return roomsFakeBackend{newFakeBackend()}
 }
 
 func pickerWithRooms(t *testing.T, agents ...protocol.AgentSummary) selectModel {

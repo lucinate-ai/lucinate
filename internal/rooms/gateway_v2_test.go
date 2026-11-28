@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 )
 
 // The real gateway never writes text deltas into the room log (they would

@@ -859,7 +859,11 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 
 	case showRoomsMsg:
 		m.roomsModel.Close()
-		m.roomsModel = newRoomsModel(m.activeConn, m.hideActionHints)
+		var open roomsOpener
+		if rb, ok := m.backend.(backend.RoomsBackend); ok {
+			open = rb.OpenRooms
+		}
+		m.roomsModel = newRoomsModel(open, m.activeConn, m.hideActionHints)
 		m.roomsModel.setSize(m.width, m.height)
 		m.state = viewRooms
 		return m, m.roomsModel.Init()

@@ -79,7 +79,7 @@ func (m roomsModel) cmdRestart(args []string) (roomsModel, tea.Cmd, bool) {
 // restartCmd creates the new room and seats the models on it in one command,
 // so the room is never on screen with a roster that has only half moved.
 func (m roomsModel) restartCmd(oldID, oldName string, members []rooms.Member, models map[string]string, summary string) tea.Cmd {
-	conn, token := m.conn, m.token
+	open := m.open
 	// The new id derives from the old one and can never equal it: the old
 	// room still exists with this exact roster, so asking for its id would
 	// adopt it back instead of starting over.
@@ -92,15 +92,12 @@ func (m roomsModel) restartCmd(oldID, oldName string, members []rooms.Member, mo
 		name = roomID
 	}
 	return func() tea.Msg {
-		if conn == nil {
-			return restartDoneMsg{err: fmt.Errorf("no active connection")}
-		}
 		if dirErr != nil {
 			return restartDoneMsg{err: dirErr}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		c, err := rooms.DialBaseURL(ctx, conn.URL, token)
+		c, err := open.dial(ctx)
 		if err != nil {
 			return restartDoneMsg{err: err}
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lucinate-ai/lucinate/internal/backend/hermes"
 	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -280,18 +281,18 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	ev := &liveEvidence{}
 
 	var dials, refused int
-	roomsDialer = func(ctx context.Context, baseURL, token string) (*rooms.Client, error) {
+	roomsTestDial = func(ctx context.Context, baseURL, token string) (*rooms.Client, error) {
 		dials++
 		if g.shouldRefuse() {
 			refused++
 			return nil, errors.New("dial tcp 127.0.0.1:1: connect: connection refused")
 		}
-		return rooms.DialBaseURL(ctx, baseURL, token)
+		return hermes.DialRooms(ctx, baseURL, token)
 	}
-	t.Cleanup(func() { roomsDialer = rooms.DialBaseURL })
+	t.Cleanup(func() { roomsTestDial = hermes.DialRooms })
 
 	conn := &config.Connection{ID: "conn-1", Name: "fake", URL: g.url(), Type: config.ConnTypeHermes}
-	m := newRoomsModel(conn, true)
+	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	m.sub, m.width, m.height = roomsTranscript, 100, 32
 	m.openRoomID = "sztab"
 	room := liveRoom("sztab", "Sztab", "matt", "kowal")

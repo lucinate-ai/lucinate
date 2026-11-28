@@ -95,12 +95,12 @@ func TestIsDisconnect_ClassifiesTransportFailures(t *testing.T) {
 		{name: "broken pipe", err: errors.New("write tcp: broken pipe"), want: true},
 		{name: "refused", err: errors.New("dial tcp 127.0.0.1:9119: connect: connection refused"), want: true},
 		{name: "websocket close", err: errors.New("websocket: close 1006 (abnormal closure)"), want: true},
-		{name: "502 upgrade", err: &rpc.UpgradeError{StatusCode: 502}, want: true},
+		{name: "502 upgrade", err: testRoomsError(&rpc.UpgradeError{StatusCode: 502}), want: true},
 		{name: "wrapped eof", err: errors.New("call groups.log: " + io.EOF.Error()), want: true},
 		// A method error means the socket is fine — reconnecting would not help.
-		{name: "rpc method error", err: &rpc.RPCError{Code: -32601, Message: "method not found"}, want: false},
+		{name: "rpc method error", err: testRoomsError(&rpc.RPCError{Code: -32601, Message: "method not found"}), want: false},
 		// A clean local close is not a dropped socket: the caller closed it.
-		{name: "clean close", err: rpc.ErrClosed, want: false},
+		{name: "clean close", err: testRoomsError(rpc.ErrClosed), want: false},
 		{name: "plain problem", err: errors.New("room id is required"), want: false},
 	}
 	for _, tc := range tests {

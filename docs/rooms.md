@@ -123,7 +123,7 @@ Gateway-owned control rows (`room.stop_requested`, `room.created`, `room.members
 
 ## Testing
 
-`internal/testgateway` speaks protocol 2 over a real WebSocket (approvals, retries, activity,
+`internal/backend/hermes/hermestest` speaks protocol 2 over a real WebSocket (approvals, retries, activity,
 scripted drops). The hermetic suite covers the client and the model; a live pass against a
 real gateway is the only way to catch protocol drift, because the durable log's event set and
 the capability list are upstream-owned. The harness used for this change:

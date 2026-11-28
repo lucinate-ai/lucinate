@@ -332,11 +332,10 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) 
 			return showCronsMsg{filterAgentID: filterAgentID, filterLabel: filterLabel}
 		})
 	case "/rooms":
-		// Rooms are a gateway-level surface hosted by Hermes, not an
-		// agent one: another backend has no groups.* endpoint, so say
-		// so rather than dialling <url>/api/ws and reporting a
-		// transport error.
-		if !m.backend.Capabilities().Rooms {
+		// Rooms are a gateway-level surface, offered only by a backend
+		// that implements backend.RoomsBackend; say so on any other
+		// connection rather than failing to dial.
+		if _, ok := m.backend.(backend.RoomsBackend); !ok {
 			m.appendMessage(chatMessage{
 				role:   "system",
 				errMsg: "/rooms is not available on this connection — rooms need a Hermes gateway",

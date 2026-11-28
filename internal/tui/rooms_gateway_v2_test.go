@@ -6,9 +6,9 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 	"github.com/lucinate-ai/lucinate/internal/config"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
 )
 
 // The durable room log never carries member text deltas on a real gateway
@@ -83,6 +83,7 @@ func TestRoomsV2_ApproveResolvesTheExactAction(t *testing.T) {
 
 	m := v2Model(t)
 	m.conn = &config.Connection{ID: "conn-1", Name: "fake", URL: s.URL(), Type: config.ConnTypeHermes}
+	m.open = testRoomsOpener(m.conn)
 	m.pending = []rooms.PendingAction{{
 		Kind: "approval", MemberID: "m2", TaskID: "task-kowal",
 		ExecutionGeneration: 1, RequestID: "req-7",
@@ -135,6 +136,7 @@ func TestRoomsV2_RetryDispatchesTheTaskCoordinates(t *testing.T) {
 
 	m := v2Model(t)
 	m.conn = &config.Connection{ID: "conn-1", Name: "fake", URL: s.URL(), Type: config.ConnTypeHermes}
+	m.open = testRoomsOpener(m.conn)
 	m.pending = []rooms.PendingAction{{
 		Kind: "retry", MemberID: "m1", TaskID: "task-matt", ExecutionGeneration: 1,
 	}}
@@ -159,6 +161,7 @@ func TestRoomsV2_StopCancelsTurnsAndReturnsToReady(t *testing.T) {
 
 	m := v2Model(t)
 	m.conn = &config.Connection{ID: "conn-1", Name: "fake", URL: s.URL(), Type: config.ConnTypeHermes}
+	m.open = testRoomsOpener(m.conn)
 	m.working = true
 	m.activity = []rooms.MemberActivity{{MemberID: "m1", Status: "running"}}
 

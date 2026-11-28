@@ -8,9 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 	"github.com/lucinate-ai/lucinate/internal/config"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
 )
 
 // The rooms surface is the product: creating a room lands in it, the
@@ -140,6 +140,7 @@ func blockedModel(t *testing.T) (roomsModel, *tg.Server) {
 
 	m := v2Model(t)
 	m.conn = &config.Connection{ID: "conn-1", Name: "fake", URL: s.URL(), Type: config.ConnTypeHermes}
+	m.open = testRoomsOpener(m.conn)
 	m.pending = []rooms.PendingAction{{
 		Kind: "approval", MemberID: "m2", TaskID: "task-kowal",
 		ExecutionGeneration: 1, RequestID: "req-7",

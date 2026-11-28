@@ -10,9 +10,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 	"github.com/lucinate-ai/lucinate/internal/config"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
 )
 
 func keyRune(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
@@ -25,7 +25,7 @@ func liveRoom(id, name string, profiles ...string) rooms.Room {
 }
 
 func browseModel() roomsModel {
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.loaded = true
 	m.presets = rooms.PresetStore{Presets: []rooms.Preset{{
 		Name: "Sztab", RoomID: "sztab", Members: rooms.RosterFor([]string{"matt", "kowal"}),
@@ -56,7 +56,7 @@ func TestRoomsModel_BrowseRendersPresetsThenLiveRooms(t *testing.T) {
 }
 
 func TestRoomsModel_BrowseEmptyStatePointsAtInvite(t *testing.T) {
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.loaded = true
 	out := m.View()
 	if !strings.Contains(out, "no rooms yet") || !strings.Contains(out, "press n") {
@@ -67,7 +67,7 @@ func TestRoomsModel_BrowseEmptyStatePointsAtInvite(t *testing.T) {
 // The invite list must refuse to overfill a roster rather than let the
 // create call fail on the gateway.
 func TestRoomsModel_InviteToggleRespectsCeiling(t *testing.T) {
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.sub = roomsInvite
 	for _, p := range []string{"a", "b", "c", "d", "e", "f"} {
 		if warn := m.toggle(p); warn != "" {
@@ -93,7 +93,7 @@ func TestRoomsModel_InviteToggleRespectsCeiling(t *testing.T) {
 }
 
 func TestRoomsModel_InviteEnterRejectsRosterBelowMinimum(t *testing.T) {
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.sub = roomsInvite
 	m.profiles = []string{"matt", "kowal"}
 	m.selected["matt"] = true
@@ -111,7 +111,7 @@ func TestRoomsModel_InviteEnterRejectsRosterBelowMinimum(t *testing.T) {
 }
 
 func TestRoomsModel_InviteEnterCreatesWhenRosterIsValid(t *testing.T) {
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.sub = roomsInvite
 	m.profiles = []string{"matt", "kowal"}
 	m.selected["matt"] = true
@@ -132,7 +132,7 @@ func TestRoomsModel_InviteEnterCreatesWhenRosterIsValid(t *testing.T) {
 // The invite screen names the room after its roster, so seating one
 // needs no typing.
 func TestRoomsModel_InviteRendersDerivedNameAndSelection(t *testing.T) {
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.sub = roomsInvite
 	m.profiles = []string{"matt", "kowal", "deepsh"}
 	m.selected["matt"] = true
@@ -222,7 +222,7 @@ func TestRoomsModel_TranscriptEnterOnEmptyComposerIsANoop(t *testing.T) {
 // a window the summary and the key hints are pushed off-screen, so the
 // menu says nothing about what is selected — the bug this pins.
 func TestRoomsModel_InviteWindowsLongProfileLists(t *testing.T) {
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.sub = roomsInvite
 	for i := 0; i < 56; i++ {
 		m.profiles = append(m.profiles, fmt.Sprintf("profile-%02d", i))
@@ -256,7 +256,7 @@ func TestRoomsModel_InviteWindowsLongProfileLists(t *testing.T) {
 }
 
 func TestRoomsModel_InviteCursorMovesOneStepAndClamps(t *testing.T) {
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.sub = roomsInvite
 	m.profiles = []string{"a", "b", "c"}
 
@@ -796,7 +796,8 @@ func TestAppModel_RoomsViewPositionsTheCursorInTheComposer(t *testing.T) {
 // Windows socket buffers (WSAENOBUFS) and room members could no longer
 // reach the model APIs — reported as "the roster stopped answering".
 func TestRoomsModel_DialReusesOneConnectionAcrossCopies(t *testing.T) {
-	m := newRoomsModel(&config.Connection{ID: "c1", URL: "http://127.0.0.1:1"}, true)
+	conn := &config.Connection{ID: "c1", URL: "http://127.0.0.1:1"}
+	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	shared := &rooms.Client{}
 	m.shared.set(shared)
 
@@ -820,7 +821,8 @@ func TestRoomsModel_DialReusesOneConnectionAcrossCopies(t *testing.T) {
 }
 
 func TestRoomsModel_CloseDropsTheSharedConnection(t *testing.T) {
-	m := newRoomsModel(&config.Connection{ID: "c1", URL: "http://127.0.0.1:1"}, true)
+	conn := &config.Connection{ID: "c1", URL: "http://127.0.0.1:1"}
+	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	m.shared.set(&rooms.Client{})
 
 	m.Close()
@@ -1069,7 +1071,7 @@ func TestRosterLabel_ListsMentionHandles(t *testing.T) {
 // fold at 24 and 25 rows.
 func TestRoomsModel_InviteFitsAt24And25Rows(t *testing.T) {
 	for _, h := range []int{24, 25} {
-		m := newRoomsModel(nil, true)
+		m := newRoomsModel(testRoomsOpener(nil), nil, true)
 		m.sub = roomsInvite
 		m.setSize(80, h)
 		for i := 0; i < 30; i++ {

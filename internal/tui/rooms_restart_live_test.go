@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"github.com/lucinate-ai/lucinate/internal/backend/hermes"
 	"os"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestRoomsRestart_Live(t *testing.T) {
 		t.Fatal("ROOMS_LIVE_URL is empty — point it at the gateway, e.g. http://127.0.0.1:9121")
 	}
 	conn := &config.Connection{ID: "hermes-local", Name: "live", URL: url, Type: config.ConnTypeHermes}
-	m := newRoomsModel(conn, true)
+	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	m.width, m.height = 100, 30
 
 	// 1. The old room, created through the TUI's own create path.
@@ -53,7 +54,7 @@ func TestRoomsRestart_Live(t *testing.T) {
 	}
 	// The roster would start answering; the proof does not need replies, and
 	// the operator's gateway should not be left working on a test turn.
-	stopLiveRoom(t, url, m.token, oldID)
+	stopLiveRoom(t, url, config.GetAPIKey(m.conn.ID), oldID)
 
 	// Idle again — otherwise the model queues the next line behind a turn
 	// that is no longer running.
@@ -67,7 +68,7 @@ func TestRoomsRestart_Live(t *testing.T) {
 	if m.err != nil {
 		t.Fatalf("second post: %v", m.err)
 	}
-	stopLiveRoom(t, url, m.token, oldID)
+	stopLiveRoom(t, url, config.GetAPIKey(m.conn.ID), oldID)
 
 	// 3. The room's own transcript is what the summary will quote.
 	m = feedCmd(t, m, m.loadLog(oldID, 0))
@@ -101,10 +102,10 @@ func TestRoomsRestart_Live(t *testing.T) {
 	if m.err != nil {
 		t.Fatalf("hand-over: %v", m.err)
 	}
-	stopLiveRoom(t, url, m.token, newID)
+	stopLiveRoom(t, url, config.GetAPIKey(m.conn.ID), newID)
 
 	// 5. The log the gateway holds for the NEW room, verbatim.
-	page := liveRoomLog(t, url, m.token, newID)
+	page := liveRoomLog(t, url, config.GetAPIKey(m.conn.ID), newID)
 	if len(page.Events) == 0 {
 		t.Fatalf("the new room %s has no log", newID)
 	}
@@ -155,7 +156,7 @@ func stopLiveRoom(t *testing.T, url, token, roomID string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := rooms.DialBaseURL(ctx, url, token)
+	c, err := hermes.DialRooms(ctx, url, token)
 	if err != nil {
 		t.Logf("dial to stop %s: %v", roomID, err)
 		return
@@ -173,7 +174,7 @@ func liveRoomLog(t *testing.T, url, token, roomID string) rooms.LogPage {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := rooms.DialBaseURL(ctx, url, token)
+	c, err := hermes.DialRooms(ctx, url, token)
 	if err != nil {
 		t.Fatalf("dial for %s log: %v", roomID, err)
 	}

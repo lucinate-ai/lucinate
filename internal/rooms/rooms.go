@@ -9,15 +9,15 @@
 // intuition: `@handle` addresses one member, `@all`/`@everyone` or no
 // mention at all addresses the whole roster.
 //
-// The package is deliberately transport-thin: it reuses
-// internal/backend/hermes/rpc for the JSON-RPC-over-WebSocket plumbing
-// and adds only the room vocabulary, roster rules, preset store and
-// local-profile discovery the TUI needs.
+// The package holds the room vocabulary, roster rules, routing, discussion
+// policy, presets and the protocol client. It does not dial anything: a
+// backend whose gateway hosts rooms opens a Conn (see backend.RoomsBackend)
+// and the Client speaks the hosted-room protocol over it. The Hermes backend
+// is the one implementation today.
 package rooms
 
 import (
 	"fmt"
-	"net/url"
 	"sort"
 	"strings"
 )
@@ -238,43 +238,6 @@ func ValidateRoster(members []Member) error {
 	return nil
 }
 
-// GatewayWSURL derives the gateway's WebSocket endpoint from the same
-// HTTP base URL a Hermes connection stores, matching the derivation the
-// Hermes chat backend uses so one connection configures both.
-func GatewayWSURL(baseURL, token string) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil {
-		return "", fmt.Errorf("invalid base URL %q: %w", baseURL, err)
-	}
-	switch u.Scheme {
-	case "https":
-		u.Scheme = "wss"
-	case "http":
-		u.Scheme = "ws"
-	case "ws", "wss":
-		// already a websocket scheme
-	case "":
-		return "", fmt.Errorf("invalid base URL %q: missing scheme", baseURL)
-	default:
-		return "", fmt.Errorf("unsupported scheme %q", u.Scheme)
-	}
-	u.Path = "/api/ws"
-	u.RawQuery = ""
-	if token != "" {
-		q := u.Query()
-		q.Set("token", token)
-		u.RawQuery = q.Encode()
-	}
-	return u.String(), nil
-}
-
-// HandleFor derives the default mention handle for a profile name.
-//
-// The gateway's mention grammar is @([A-Za-z0-9][A-Za-z0-9._:-]*) — the
-// first character must be alphanumeric, so a handle is lowercased,
-// invalid characters become '-', and leading/trailing punctuation is
-// trimmed (otherwise "__weird__" would produce a handle nothing can
-// mention).
 func HandleFor(profile string) string {
 	h := strings.ToLower(strings.TrimSpace(profile))
 	var b strings.Builder

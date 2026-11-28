@@ -162,8 +162,10 @@ type roomsTickMsg struct{}
 // ── model ────────────────────────────────────────────────────────────────────
 
 type roomsModel struct {
-	conn      *config.Connection
-	token     string
+	conn *config.Connection
+	// open dials the rooms surface through the backend; nil on a
+	// connection whose backend does not host rooms.
+	open      roomsOpener
 	hideHints bool
 
 	width, height int
@@ -285,17 +287,28 @@ type roomsModel struct {
 	loaded         bool
 }
 
-func newRoomsModel(conn *config.Connection, hideHints bool) roomsModel {
-	m := roomsModel{
+// roomsOpener opens a rooms connection; it is backend.RoomsBackend.OpenRooms
+// in the app and a fake gateway's dialer in tests.
+type roomsOpener func(ctx context.Context) (*rooms.Client, error)
+
+// open dials through the opener, or explains why rooms are unavailable.
+func (o roomsOpener) dial(ctx context.Context) (*rooms.Client, error) {
+	if o == nil {
+		return nil, fmt.Errorf("rooms are not available on this connection")
+	}
+	return o(ctx)
+}
+
+// newRoomsModel builds the rooms view. conn is shown in the banner; every
+// gateway call goes through open.
+func newRoomsModel(open roomsOpener, conn *config.Connection, hideHints bool) roomsModel {
+	return roomsModel{
 		conn:      conn,
+		open:      open,
 		hideHints: hideHints,
 		selected:  map[string]bool{},
 		shared:    &clientHolder{},
 	}
-	if conn != nil {
-		m.token = config.GetAPIKey(conn.ID)
-	}
-	return m
 }
 
 func (m *roomsModel) setSize(w, h int) {
@@ -358,12 +371,9 @@ func (m roomsModel) dial() (*rooms.Client, error) {
 	if c := m.shared.get(); c != nil {
 		return c, nil
 	}
-	if m.conn == nil {
-		return nil, fmt.Errorf("no active connection")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := roomsDialer(ctx, m.conn.URL, m.token)
+	c, err := m.open.dial(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -383,19 +393,16 @@ func (m roomsModel) Close() {
 // ── commands ─────────────────────────────────────────────────────────────────
 
 func (m roomsModel) loadAll() tea.Cmd {
-	conn, token := m.conn, m.token
+	open := m.open
 	return func() tea.Msg {
 		path, err := rooms.DefaultPresetsPath()
 		if err != nil {
 			return roomsLoadedMsg{err: err}
 		}
 		presets, _ := rooms.LoadPresets(path)
-		if conn == nil {
-			return roomsLoadedMsg{presets: presets, err: fmt.Errorf("no active connection")}
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		c, err := rooms.DialBaseURL(ctx, conn.URL, token)
+		c, err := open.dial(ctx)
 		if err != nil {
 			return roomsLoadedMsg{presets: presets, err: err}
 		}
@@ -406,8 +413,16 @@ func (m roomsModel) loadAll() tea.Cmd {
 }
 
 func (m roomsModel) loadProfiles() tea.Cmd {
+	open := m.open
 	return func() tea.Msg {
-		profiles, err := rooms.DiscoverLocalProfiles()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		c, err := open.dial(ctx)
+		if err != nil {
+			return roomsProfilesMsg{err: err}
+		}
+		defer c.Close()
+		profiles, err := c.Profiles(ctx)
 		return roomsProfilesMsg{profiles: profiles, err: err}
 	}
 }
@@ -416,7 +431,7 @@ func (m roomsModel) createRoom() tea.Cmd {
 	profiles := m.selectedProfiles()
 	members := rooms.RosterFor(profiles)
 	name := rooms.DisplayNameFor(profiles)
-	conn, token := m.conn, m.token
+	open := m.open
 	return func() tea.Msg {
 		if err := rooms.ValidateRoster(members); err != nil {
 			return roomsCreatedMsg{err: err}
@@ -431,7 +446,7 @@ func (m roomsModel) createRoom() tea.Cmd {
 		roomID := rooms.Slug(name)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		c, err := rooms.DialBaseURL(ctx, conn.URL, token)
+		c, err := open.dial(ctx)
 		if err != nil {
 			return roomsCreatedMsg{err: err}
 		}
@@ -448,14 +463,14 @@ func (m roomsModel) createRoom() tea.Cmd {
 }
 
 func (m roomsModel) createFromPreset(p rooms.Preset) tea.Cmd {
-	conn, token := m.conn, m.token
+	open := m.open
 	return func() tea.Msg {
 		// The room directory is created once the gateway has accepted the
 		// id: creating it for the preset's id first leaves an orphan when
 		// that id is tombstoned and Create mints a replacement.
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		c, err := rooms.DialBaseURL(ctx, conn.URL, token)
+		c, err := open.dial(ctx)
 		if err != nil {
 			return roomsCreatedMsg{err: err}
 		}

@@ -18,6 +18,7 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"github.com/lucinate-ai/lucinate/internal/rooms"
 
 	"github.com/a3tai/openclaw-go/protocol"
 
@@ -225,12 +226,6 @@ type Capabilities struct {
 	// side scheduling print a clear "not available" message rather
 	// than crashing on a failed type assertion.
 	Cron bool
-
-	// Rooms indicates the backend's gateway hosts Hermes rooms (durable
-	// multi-profile group chats). Only the Hermes backend sets it; the
-	// TUI gates /rooms on it so other connections say why the view is
-	// unavailable instead of dialling an endpoint they do not serve.
-	Rooms bool
 }
 
 // AuthRecovery selects the auth-modal flow the connecting view runs
@@ -345,6 +340,17 @@ type ThreadStatus struct {
 type ExecBackend interface {
 	ExecRequest(ctx context.Context, command, sessionKey string) (*protocol.ExecApprovalRequestResult, error)
 	ExecResolve(ctx context.Context, id, decision string) (*protocol.ExecApprovalResolveResult, error)
+}
+
+// RoomsBackend is implemented by backends whose gateway hosts rooms:
+// durable group chats whose members are the gateway's agents. The TUI and
+// CLI open the rooms surface through it rather than dialling the gateway
+// themselves, so the connection's URL and credentials stay with the
+// backend. Only the Hermes backend implements it today.
+type RoomsBackend interface {
+	// OpenRooms opens a connection for the rooms surface. The caller owns
+	// the client and must Close it.
+	OpenRooms(ctx context.Context) (*rooms.Client, error)
 }
 
 // AskBackend lets the user answer a question the agent asks mid-turn (an

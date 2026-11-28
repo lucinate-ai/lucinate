@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
 )
 
 // /restart keeps the roster and starts it in a new room. The old room is left

@@ -5,12 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/lucinate-ai/lucinate/internal/backend/hermes/rpc"
 )
 
 // DefaultTimeout bounds one gateway round-trip. Room calls are metadata
@@ -24,35 +21,19 @@ const DefaultTimeout = 20 * time.Second
 const DefaultLogLimit = 200
 
 // Client speaks the gateway's `groups.*` hosted-room surface over one
-// WebSocket. It is safe for concurrent use.
+// connection. It is safe for concurrent use.
 type Client struct {
-	rpc   *rpc.Client
+	conn  Conn
 	wsURL string
 
 	mu      sync.Mutex
 	timeout time.Duration
 }
 
-// Dial connects to a gateway WebSocket URL. Use GatewayWSURL to derive
-// one from a Hermes connection's HTTP base URL. A rejected upgrade
-// surfaces as *rpc.UpgradeError (HTTP 403 is the gateway's auth
-// rejection).
-func Dial(ctx context.Context, wsURL string) (*Client, error) {
-	cli, err := rpc.Dial(ctx, wsURL, http.Header{})
-	if err != nil {
-		return nil, err
-	}
-	return &Client{rpc: cli, wsURL: wsURL, timeout: DefaultTimeout}, nil
-}
-
-// DialBaseURL is Dial for an HTTP(S) base URL plus optional gateway
-// token — the shape a stored Hermes connection holds.
-func DialBaseURL(ctx context.Context, baseURL, token string) (*Client, error) {
-	wsURL, err := GatewayWSURL(baseURL, token)
-	if err != nil {
-		return nil, err
-	}
-	return Dial(ctx, wsURL)
+// NewClient wraps a connection the backend opened. endpoint is what the
+// connection is bound to, for display and diagnostics.
+func NewClient(conn Conn, endpoint string) *Client {
+	return &Client{conn: conn, wsURL: endpoint, timeout: DefaultTimeout}
 }
 
 // WSURL reports the endpoint this client is bound to. Nil-safe, so a caller
@@ -77,30 +58,30 @@ func (c *Client) SetTimeout(d time.Duration) {
 // zero-value client (as tests build) cannot panic a caller that is only
 // trying to release a cache slot.
 func (c *Client) Close() error {
-	if c == nil || c.rpc == nil {
+	if c == nil || c.conn == nil {
 		return nil
 	}
-	return c.rpc.Close()
+	return c.conn.Close()
 }
 
 // Done is closed when the connection drops, so a view can stop polling. It is
 // nil-safe like Close: a zero-value client (as tests build) must not panic a
 // caller that only wants to watch for a drop.
 func (c *Client) Done() <-chan struct{} {
-	if c == nil || c.rpc == nil {
+	if c == nil || c.conn == nil {
 		return nil
 	}
-	return c.rpc.Done()
+	return c.conn.Done()
 }
 
 // Err reports why the connection died, or nil while it is healthy and after
 // a deliberate Close. Callers use it to tell a dropped socket (redial) from
 // their own teardown (do not).
 func (c *Client) Err() error {
-	if c == nil || c.rpc == nil {
+	if c == nil || c.conn == nil {
 		return nil
 	}
-	return c.rpc.Err()
+	return c.conn.Err()
 }
 
 func (c *Client) call(ctx context.Context, method string, params, out any) error {
@@ -112,7 +93,7 @@ func (c *Client) call(ctx context.Context, method string, params, out any) error
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	return c.rpc.Call(ctx, method, params, out)
+	return c.conn.Call(ctx, method, params, out)
 }
 
 // ── params ───────────────────────────────────────────────────────────────────

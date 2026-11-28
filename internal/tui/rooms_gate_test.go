@@ -1,16 +1,19 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/lucinate-ai/lucinate/internal/backend"
+	"github.com/lucinate-ai/lucinate/internal/rooms"
 )
 
-// nonRoomsBackend reports no room capability — the shape of an OpenClaw or
-// OpenAI-compatible connection. Rooms are a Hermes-gateway surface: without
-// this gate the view dialled `<url>/api/ws` on backends that have no such
-// endpoint and reported a transport error instead of the real reason.
+// nonRoomsBackend does not implement backend.RoomsBackend — the shape of an
+// OpenClaw or OpenAI-compatible connection. Without the gate the view would
+// try to open rooms on a backend that has none and report a transport error
+// instead of the real reason.
 type nonRoomsBackend struct{ backend.Backend }
 
 func (nonRoomsBackend) Capabilities() backend.Capabilities { return backend.Capabilities{} }
@@ -19,10 +22,13 @@ func roomsCapableBackend() backend.Backend {
 	return roomsCapBackend{}
 }
 
+// roomsCapBackend implements backend.RoomsBackend, which is what offers rooms.
 type roomsCapBackend struct{ backend.Backend }
 
-func (roomsCapBackend) Capabilities() backend.Capabilities {
-	return backend.Capabilities{Rooms: true}
+func (roomsCapBackend) Capabilities() backend.Capabilities { return backend.Capabilities{} }
+
+func (roomsCapBackend) OpenRooms(context.Context) (*rooms.Client, error) {
+	return nil, errors.New("not dialled in this test")
 }
 
 func TestSlashCommand_RoomsOnANonHermesConnectionIsRefused(t *testing.T) {

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/lucinate-ai/lucinate/app"
+	"github.com/lucinate-ai/lucinate/internal/backend"
 	"io"
 	"os"
 	"sort"
@@ -37,7 +39,7 @@ func runRooms(ctx context.Context, args []string, stdout io.Writer) error {
 	case "caps", "capabilities":
 		return roomsCaps(ctx, rest, out)
 	case "profiles":
-		return roomsProfiles(rest, out)
+		return roomsProfiles(ctx, rest, out)
 	case "presets":
 		return roomsPresets(rest, out)
 	case "create":
@@ -69,59 +71,63 @@ func runRooms(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 }
 
-// ── shared plumbing ──────────────────────────────────────────────────────────
+// roomsBackendFactory builds a connection's backend. It is a variable so
+// tests can serve rooms from an in-process gateway.
+var roomsBackendFactory = app.DefaultBackendFactory
 
-// hermesConnection picks the Hermes connection a rooms command should
-// use: the named one, else the most recently used Hermes connection.
-func hermesConnection(name string) (*config.Connection, string, error) {
+// roomsDial resolves the connection the rooms command should use — the named
+// one, else the most recently used connection whose backend hosts rooms —
+// and opens its rooms surface through that backend.
+func roomsDial(ctx context.Context, name string) (*rooms.Client, *config.Connection, error) {
 	store := config.LoadConnections()
+	var candidates []*config.Connection
 	if name != "" {
 		conn := store.Find(name)
 		if conn == nil {
-			return nil, "", fmt.Errorf("no saved connection named %q (try `lucinate rooms list --connection <name>`)", name)
+			return nil, nil, fmt.Errorf("no saved connection named %q (try `lucinate rooms list --connection <name>`)", name)
 		}
-		if conn.Type != config.ConnTypeHermes {
-			return nil, "", fmt.Errorf("connection %q is a %s connection; rooms need a Hermes (dashboard) connection",
-				conn.Name, conn.Type.Label())
+		candidates = []*config.Connection{conn}
+	} else {
+		for i := range store.Connections {
+			candidates = append(candidates, &store.Connections[i])
 		}
-		return conn, config.GetAPIKey(conn.ID), nil
+		sort.SliceStable(candidates, func(a, b int) bool {
+			return candidates[a].LastUsed.After(candidates[b].LastUsed)
+		})
 	}
-	var best *config.Connection
-	for i := range store.Connections {
-		conn := &store.Connections[i]
-		if conn.Type != config.ConnTypeHermes {
+	for _, conn := range candidates {
+		b, err := roomsBackendFactory(conn)
+		if err != nil {
+			if name != "" {
+				return nil, nil, err
+			}
 			continue
 		}
-		if best == nil || conn.LastUsed.After(best.LastUsed) {
-			best = conn
+		rb, ok := b.(backend.RoomsBackend)
+		if !ok {
+			_ = b.Close()
+			if name != "" {
+				return nil, nil, fmt.Errorf("connection %q is a %s connection, which does not host rooms", conn.Name, conn.Type.Label())
+			}
+			continue
 		}
-	}
-	if best == nil {
-		names := make([]string, 0, len(store.Connections))
-		for _, c := range store.Connections {
-			names = append(names, c.Name)
+		client, err := rb.OpenRooms(ctx)
+		_ = b.Close()
+		if err != nil {
+			return nil, nil, fmt.Errorf("connect to %s: %w (is the gateway running?)", conn.URL, err)
 		}
-		sort.Strings(names)
-		if len(names) == 0 {
-			return nil, "", errors.New("no saved connections; add a Hermes connection pointing at `hermes dashboard` (default http://localhost:9119) first")
-		}
-		return nil, "", fmt.Errorf("no Hermes connection saved (have: %s); rooms need one pointing at `hermes dashboard`",
-			strings.Join(names, ", "))
+		return client, conn, nil
 	}
-	return best, config.GetAPIKey(best.ID), nil
-}
-
-// roomsDial resolves the connection and dials its gateway.
-func roomsDial(ctx context.Context, connection string) (*rooms.Client, *config.Connection, error) {
-	conn, token, err := hermesConnection(connection)
-	if err != nil {
-		return nil, nil, err
+	if len(store.Connections) == 0 {
+		return nil, nil, errors.New("no saved connections; add a connection whose backend hosts rooms (a Hermes dashboard gateway) first")
 	}
-	client, err := rooms.DialBaseURL(ctx, conn.URL, token)
-	if err != nil {
-		return nil, nil, fmt.Errorf("connect to %s: %w (is `hermes dashboard` running?)", conn.URL, err)
+	names := make([]string, 0, len(store.Connections))
+	for _, c := range store.Connections {
+		names = append(names, c.Name)
 	}
-	return client, conn, nil
+	sort.Strings(names)
+	return nil, nil, fmt.Errorf("none of the saved connections hosts rooms (have: %s); rooms need a Hermes dashboard gateway",
+		strings.Join(names, ", "))
 }
 
 func writeJSON(out io.Writer, v any) error {
@@ -194,7 +200,7 @@ func roomsList(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var all, asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&all, "all", false, "include disbanded rooms")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
@@ -243,7 +249,7 @@ func roomsCaps(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	if err := fs.Parse(reorderFlagsFirst(fs, args)); err != nil {
@@ -273,10 +279,12 @@ func roomsCaps(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
-func roomsProfiles(args []string, out io.Writer) error {
+func roomsProfiles(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("rooms profiles", flag.ContinueOnError)
 	fs.SetOutput(out)
+	var connection string
 	var asJSON bool
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	if err := fs.Parse(reorderFlagsFirst(fs, args)); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -284,19 +292,24 @@ func roomsProfiles(args []string, out io.Writer) error {
 		}
 		return err
 	}
-	profiles, err := rooms.DiscoverLocalProfiles()
+	client, conn, err := roomsDial(ctx, connection)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	profiles, err := client.Profiles(ctx)
 	if err != nil {
 		return err
 	}
 	if asJSON {
 		return writeJSON(out, profiles)
 	}
-	fmt.Fprintf(out, "local Hermes profiles (%s) — the invite list:\n\n", rooms.ResolveInstallHome())
+	fmt.Fprintf(out, "profiles served by %s — the invite list:\n\n", conn.Name)
 	for _, p := range profiles {
 		fmt.Fprintf(out, "  %s\n", p)
 	}
 	fmt.Fprintf(out, "\ninvite up to %d (at least %d) per room:\n", rooms.MaxMembers, rooms.MinMembers)
-	fmt.Fprintln(out, "  lucinate rooms create --name Sztab --profiles matt,kowal")
+	fmt.Fprintln(out, "  lucinate rooms create --name Review --profiles matt,kowal")
 	return nil
 }
 
@@ -347,7 +360,7 @@ func roomsCreate(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection, name, profiles, roomID, thread, worktree string
 	var save, asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.StringVar(&name, "name", "", "room name (required)")
 	fs.StringVar(&profiles, "profiles", "", "comma-separated Hermes profiles to invite (2-6, required)")
@@ -368,7 +381,6 @@ func roomsCreate(ctx context.Context, args []string, out io.Writer) error {
 		return errors.New("rooms create: --name and --profiles are required")
 	}
 	members := rooms.RosterFor(splitProfiles(profiles))
-	warnIfNotLocal(members)
 	if err := rooms.ValidateRoster(members); err != nil {
 		return err
 	}
@@ -430,7 +442,7 @@ func roomsFrom(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var save, asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&save, "save", false, "update the stored preset after creating")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
@@ -529,7 +541,7 @@ func roomsSend(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection, thread, worktree string
 	var asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.StringVar(&thread, "thread", rooms.DefaultThreadID, "conversation thread id")
 	fs.StringVar(&worktree, "worktree", "", "Orca worktree selector for the project context (default: the room's predefined room, else ORCA_WORKTREE_ID)")
@@ -579,7 +591,7 @@ func roomsLog(ctx context.Context, args []string, out io.Writer) error {
 	var since, limit int
 	var follow, asJSON bool
 	var timeout time.Duration
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.IntVar(&since, "since", 0, "start after this sequence number")
 	fs.IntVar(&limit, "limit", 0, "page size (gateway default when 0)")
@@ -664,7 +676,7 @@ func roomsState(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	fs.Usage = func() { printRoomsUsage(fs.Output()) }
@@ -740,7 +752,7 @@ func roomsStop(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	fs.Usage = func() { printRoomsUsage(fs.Output()) }
@@ -829,7 +841,7 @@ func roomsApprove(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	fs.Usage = func() { printRoomsUsage(fs.Output()) }
@@ -881,7 +893,7 @@ func roomsRetry(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	fs.Usage = func() { printRoomsUsage(fs.Output()) }
@@ -926,7 +938,7 @@ func roomsRename(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	fs.Usage = func() { printRoomsUsage(fs.Output()) }
@@ -963,7 +975,7 @@ func roomsDisband(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var connection string
 	var yes, asJSON bool
-	fs.StringVar(&connection, "connection", "", "saved Hermes connection name or ID")
+	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.BoolVar(&yes, "yes", false, "required: confirms the room is tombstoned permanently")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
@@ -998,28 +1010,6 @@ func roomsDisband(ctx context.Context, args []string, out io.Writer) error {
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
-
-// warnIfNotLocal flags a roster entry that local discovery did not find.
-// It only warns: the gateway is the authority on which profiles are
-// local to it, and local discovery is a heuristic (symlinked profile
-// homes, alternate install layouts), so a hard failure here could block
-// a roster the gateway would accept.
-func warnIfNotLocal(members []rooms.Member) {
-	known, err := rooms.DiscoverLocalProfiles()
-	if err != nil {
-		return
-	}
-	set := make(map[string]struct{}, len(known))
-	for _, k := range known {
-		set[k] = struct{}{}
-	}
-	for _, m := range members {
-		if _, ok := set[m.Profile]; !ok {
-			fmt.Fprintf(os.Stderr, "warning: profile %q was not found under %s — the gateway will refuse it if it is not local\n",
-				m.Profile, rooms.ResolveInstallHome())
-		}
-	}
-}
 
 // resolveOrientation picks the project context a room's first message
 // carries: an explicit flag wins, then the predefined room the room was

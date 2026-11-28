@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
 )
 
 // Recreating a room with the roster you just disbanded, and starting a

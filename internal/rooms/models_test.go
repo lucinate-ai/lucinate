@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 )
 
 // tgNew is the two-member room the /model tests start from.

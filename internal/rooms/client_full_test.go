@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 )
 
 // The whole client surface against a real WebSocket server: every groups.*
@@ -306,17 +306,6 @@ func TestClient_RejectedUpgradeIsReportedWithItsStatus(t *testing.T) {
 	}
 }
 
-func TestClient_DialRejectsBadEndpoint(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if _, err := DialBaseURL(ctx, "://not-a-url", "tok"); err == nil {
-		t.Error("an unparseable base URL must fail")
-	}
-	if _, err := Dial(ctx, "http://127.0.0.1:1/api/ws"); err == nil {
-		t.Error("dialing a dead port must fail")
-	}
-}
-
 func TestNewEventID_IsUniqueAndPrefixed(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
@@ -404,5 +393,24 @@ func TestClient_DropMidStreamLeavesTheFragmentsInHand(t *testing.T) {
 	}
 	if deltas != 2 || finals != 0 {
 		t.Errorf("deltas=%d finals=%d, want the 2 fragments that made it out and no final message", deltas, finals)
+	}
+}
+
+// The invite list comes from the gateway's profiles.list, not from a local
+// Hermes install: a profile the gateway does not serve cannot be seated.
+func TestClient_ProfilesComeFromTheGateway(t *testing.T) {
+	s := tg.New(t, tg.DefaultOptions())
+	s.SetProfiles("default", "librarian")
+	c, err := DialBaseURL(context.Background(), s.URL(), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer c.Close()
+	got, err := c.Profiles(context.Background())
+	if err != nil {
+		t.Fatalf("Profiles: %v", err)
+	}
+	if strings.Join(got, ",") != "default,librarian" {
+		t.Fatalf("Profiles = %v, want the gateway's list", got)
 	}
 }

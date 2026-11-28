@@ -1,4 +1,4 @@
-// Package testgateway is the shared fake hosted-room gateway the rooms and
+// Package hermestest is the shared fake Hermes hosted-room gateway the rooms and
 // tui unit tests dial over a real WebSocket. It speaks the same JSON-RPC
 // framing the production rooms.Client expects — one object per frame,
 // {id, method, params} in, {jsonrpc, id, result} (or {jsonrpc, id, error})
@@ -8,7 +8,7 @@
 // tests live in package rooms itself, and importing rooms here would be an
 // import cycle in test. The Member type below mirrors the roster row fields
 // the tests inspect.
-package testgateway
+package hermestest
 
 import (
 	"encoding/json"
@@ -77,9 +77,13 @@ type Server struct {
 	rejectSendArmed bool
 
 	memberModelSupported bool
-	memberRejectCode     int
-	memberRejectMsg      string
-	memberRejectArmed    bool
+
+	// profiles is what profiles.list serves: the invite list a room's
+	// roster is chosen from.
+	profiles          []string
+	memberRejectCode  int
+	memberRejectMsg   string
+	memberRejectArmed bool
 
 	catalogueModel   string
 	catalogueOptions []string
@@ -125,6 +129,7 @@ func New(t *testing.T, _ Options) *Server {
 		pending:          make(map[string]map[string]any),
 		catalogueModel:   "gpt-5",
 		catalogueOptions: []string{"gpt-5", "gpt-5-mini", "claude-sonnet-4"},
+		profiles:         []string{"default", "kowal", "matt"},
 	}
 	s.rooms["sztab"] = &roomState{
 		roomID: "sztab",
@@ -162,7 +167,7 @@ func New(t *testing.T, _ Options) *Server {
 	return s
 }
 
-// URL returns the HTTP base URL clients dial via DialBaseURL.
+// URL returns the HTTP base URL clients dial (hermes.DialRooms).
 func (s *Server) URL() string { return s.srv.URL }
 
 // Configure arms the scripted mid-stream drop for the next groups.send.
@@ -643,6 +648,12 @@ func (s *Server) handle(method string, params json.RawMessage) (any, *rpcErrJSON
 			"room_id": p.RoomID, "task_id": p.TaskID, "status": "retried",
 			"execution_generation": p.ExecutionGeneration + 1,
 		}}, nil, true
+	case "profiles.list":
+		rows := make([]map[string]any, 0, len(s.profiles))
+		for _, p := range s.profiles {
+			rows = append(rows, map[string]any{"name": p})
+		}
+		return map[string]any{"profiles": rows}, nil, true
 	case "model.options":
 		opts := s.catalogueOptions
 		if opts == nil {
@@ -743,4 +754,11 @@ func (s *Server) appendLocked(roomID, kind, profile, text string) map[string]any
 		s.working = false
 	}
 	return ev
+}
+
+// SetProfiles replaces the profiles profiles.list serves.
+func (s *Server) SetProfiles(names ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.profiles = append([]string(nil), names...)
 }

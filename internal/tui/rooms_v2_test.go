@@ -22,7 +22,7 @@ func v2Model(t *testing.T) roomsModel {
 	t.Helper()
 	testutil.SetHome(t)
 	conn := &config.Connection{ID: "conn-1", Name: "fake", URL: "http://127.0.0.1:1", Type: config.ConnTypeHermes}
-	m := newRoomsModel(conn, true)
+	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	m.sub = roomsTranscript
 	m.width, m.height = 100, 30
 	m.openRoomID = "sztab"
@@ -293,6 +293,7 @@ func TestRoomsV2_StaleReconnectTickIsIgnored(t *testing.T) {
 func TestRoomsV2_ReconnectWithoutAConnectionFailsLoudly(t *testing.T) {
 	m := v2Model(t)
 	m.conn = nil
+	m.open = testRoomsOpener(m.conn)
 	m.reconnecting = true
 	m.reconnectAttempt = 1
 	next, _ := m.handleReconnect(1)

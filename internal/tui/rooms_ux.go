@@ -22,11 +22,6 @@ import (
 // browsing, seating and disbanding are in rooms.go — and because every piece
 // here is a small pure function the tests can drive without a socket.
 
-// roomsDialer is the one place the view opens a gateway connection. Tests
-// substitute a dialer so a whole scenario (streaming, a dropped socket,
-// resume) can run against an in-process gateway.
-var roomsDialer = rooms.DialBaseURL
-
 // ── messages ─────────────────────────────────────────────────────────────────
 
 // roomsSpinnerTickMsg advances the braille glyph on the in-flight reply rows.

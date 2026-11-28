@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/lucinate-ai/lucinate/internal/backend/hermes/rpc"
 )
 
 // RoomIDConflictCode is the gateway's refusal to (re)create a room id.
@@ -33,8 +31,8 @@ const maxCreateAttempts = 3
 // itself. Only that class of error may be retried with another id: a roster
 // refusal or a dropped socket means something else entirely.
 func IsRoomIDConflict(err error) bool {
-	var rpcErr *rpc.RPCError
-	return errors.As(err, &rpcErr) && rpcErr.Code == RoomIDConflictCode
+	var gwErr *GatewayError
+	return errors.As(err, &gwErr) && gwErr.Code == RoomIDConflictCode
 }
 
 // FreshRoomID derives a replacement for an id the gateway refused:
@@ -48,7 +46,7 @@ func IsRoomIDConflict(err error) bool {
 func FreshRoomID(base string) string {
 	base = strings.Trim(strings.TrimSpace(base), "-")
 	if base == "" {
-		base = "pokoj"
+		base = "room"
 	}
 	if len(base) > 120 {
 		base = base[:120]

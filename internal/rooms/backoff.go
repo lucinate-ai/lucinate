@@ -7,8 +7,6 @@ import (
 	"net"
 	"strings"
 	"time"
-
-	"github.com/lucinate-ai/lucinate/internal/backend/hermes/rpc"
 )
 
 // Default reconnect schedule for a dropped gateway socket: half a second,
@@ -112,8 +110,8 @@ var disconnectText = []string{
 // redial is the right response.
 //
 // Two kinds of error are deliberately excluded:
-//   - a JSON-RPC error (the socket is fine; retrying cannot help), and
-//   - rpc.ErrClosed from a *deliberate* Close. Callers distinguish a dropped
+//   - a GatewayError (the connection is fine; retrying cannot help), and
+//   - ErrClosed from a *deliberate* Close. Callers distinguish a dropped
 //     socket from their own teardown by checking Client.Err(), which is only
 //     set when the read loop died on its own.
 func IsDisconnect(err error) bool {
@@ -123,18 +121,16 @@ func IsDisconnect(err error) bool {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
 		return true
 	}
-	// A rejected upgrade means the endpoint answered and refused — the room
-	// is unreachable, but the same code can come back (gateway restarting,
-	// token refreshed), so it is worth a retry.
-	var upgrade *rpc.UpgradeError
-	if errors.As(err, &upgrade) {
+	// A refused connection can come back (gateway restarting, token
+	// refreshed), so it is worth a retry.
+	if errors.Is(err, ErrUnreachable) {
 		return true
 	}
-	if errors.Is(err, rpc.ErrClosed) {
+	if errors.Is(err, ErrClosed) {
 		return false
 	}
-	var rpcErr *rpc.RPCError
-	if errors.As(err, &rpcErr) {
+	var gwErr *GatewayError
+	if errors.As(err, &gwErr) {
 		return false
 	}
 	msg := strings.ToLower(err.Error())

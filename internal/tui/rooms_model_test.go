@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"github.com/lucinate-ai/lucinate/internal/backend/hermes"
 	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"os"
 	"strings"
@@ -11,8 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
 )
 
 // `/model` in a room: the member list, the filtered model list, the switch, and
@@ -398,16 +399,16 @@ func TestRoomsModel_CatalogueFailureIsReported(t *testing.T) {
 	// A gateway that never answers the catalogue call: the picker must say so
 	// rather than spin.
 	s.SetSilent("model.options")
-	restore := roomsDialer
-	roomsDialer = func(ctx context.Context, baseURL, token string) (*rooms.Client, error) {
-		c, err := rooms.DialBaseURL(ctx, baseURL, token)
+	restore := roomsTestDial
+	roomsTestDial = func(ctx context.Context, baseURL, token string) (*rooms.Client, error) {
+		c, err := hermes.DialRooms(ctx, baseURL, token)
 		if err != nil {
 			return nil, err
 		}
 		c.SetTimeout(200 * time.Millisecond)
 		return c, nil
 	}
-	t.Cleanup(func() { roomsDialer = restore })
+	t.Cleanup(func() { roomsTestDial = restore })
 
 	next, cmd, _ := m.handleRoomUXCommand("/model @matt")
 	next = feedCmd(t, next, cmd)

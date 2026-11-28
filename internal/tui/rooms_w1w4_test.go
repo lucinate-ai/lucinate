@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"github.com/lucinate-ai/lucinate/internal/backend/hermes"
 	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"os"
 	"path/filepath"
@@ -13,9 +14,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	tg "github.com/lucinate-ai/lucinate/internal/backend/hermes/hermestest"
 	"github.com/lucinate-ai/lucinate/internal/config"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
-	tg "github.com/lucinate-ai/lucinate/internal/testgateway"
 )
 
 // W1 (boundary cases through the model) and W4c (a long transcript must not
@@ -26,7 +27,7 @@ func w1GatewayModel(t *testing.T, s *tg.Server) roomsModel {
 	t.Helper()
 	testutil.SetHome(t)
 	conn := &config.Connection{ID: "conn-1", Name: "fake", URL: s.URL(), Type: config.ConnTypeHermes}
-	m := newRoomsModel(conn, true)
+	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	m.width, m.height = 100, 30
 	return m
 }
@@ -299,7 +300,7 @@ func TestRoomsW1_CreateRoomRejectsAnInvalidRoster(t *testing.T) {
 func TestRoomsW1_CreateRoomSurfacesADialFailure(t *testing.T) {
 	testutil.SetHome(t)
 	conn := &config.Connection{ID: "conn-x", Name: "dead", URL: "http://127.0.0.1:1", Type: config.ConnTypeHermes}
-	m := newRoomsModel(conn, true)
+	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	m.selected = map[string]bool{"matt": true, "kowal": true}
 
 	m = feedCmd(t, m, m.createRoom())
@@ -435,16 +436,16 @@ func TestRoomsW1_StatePollIsBoundedAndRecovers(t *testing.T) {
 	room := liveRoom("sztab", "Sztab", "matt", "kowal")
 	m.openRoom = &room
 
-	restore := roomsDialer
-	roomsDialer = func(ctx context.Context, baseURL, token string) (*rooms.Client, error) {
-		c, err := rooms.DialBaseURL(ctx, baseURL, token)
+	restore := roomsTestDial
+	roomsTestDial = func(ctx context.Context, baseURL, token string) (*rooms.Client, error) {
+		c, err := hermes.DialRooms(ctx, baseURL, token)
 		if err != nil {
 			return nil, err
 		}
 		c.SetTimeout(300 * time.Millisecond)
 		return c, nil
 	}
-	t.Cleanup(func() { roomsDialer = restore })
+	t.Cleanup(func() { roomsTestDial = restore })
 
 	s.SetSilent("groups.state")
 	start := time.Now()
@@ -479,7 +480,7 @@ func TestRoomsW1_CloseIsNilSafeAndReleasesTheSocket(t *testing.T) {
 		t.Error("Close should release the cached connection")
 	}
 	// A model whose holder was never set must not panic either.
-	fresh := newRoomsModel(nil, true)
+	fresh := newRoomsModel(testRoomsOpener(nil), nil, true)
 	fresh.shared = nil
 	fresh.Close()
 }
@@ -691,7 +692,7 @@ func TestRoomsW1_BrowseStatesAndOrientation(t *testing.T) {
 
 func TestRoomsW1_LoadAllWithoutAConnectionReportsIt(t *testing.T) {
 	testutil.SetHome(t)
-	m := newRoomsModel(nil, true)
+	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	next := feedCmd(t, m, m.loadAll())
 	if next.err == nil {
 		t.Fatal("loading rooms with no connection must report why")
