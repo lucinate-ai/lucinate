@@ -52,25 +52,22 @@ execution SHALL have no gateway involvement and SHALL require no approval.
 ### Requirement: Remote execution (`!!`) with two-phase approval
 
 Remote execution SHALL be detected when the input starts with `!!`. The stripped command SHALL
-be passed to `execCommand()` in `commands.go`, which implements a two-phase approval flow:
+be passed to `execCommand()` in `commands.go`, which SHALL run a two-phase flow: submit the
+request, auto-approve it if gateway policy has not already decided, then render the result
+when the `exec.finished` event arrives. If the gateway denies the request, an error SHALL be
+shown immediately without waiting for the event.
 
-1. **Submit** — `client.ExecRequest(ctx, command, sessionKey)` is called. The gateway returns
-   immediately with an `ExecApprovalRequestResult` containing `{ID, Status, Decision}`.
-2. **Approve** — If `Decision` is empty (not yet resolved by gateway policy), the client
-   auto-approves via `client.ExecResolve(ctx, id, "allow-once")`. If the approval was already
-   resolved (the gateway's own exec policy accepted it), the `"unknown or expired"` error is
-   silently ignored.
-3. **Result** — Output arrives asynchronously via an `exec.finished` gateway event, processed
-   in `handleEvent()` in `events.go`. The system message "running on gateway..." is replaced
-   with the output or an error.
+#### Scenario: Submit returns immediately
 
-If the gateway denies the request (`Decision == "deny"`), an error SHALL be shown immediately
-without waiting for the event.
+- **GIVEN** input that starts with `!!`
+- **WHEN** the stripped command is passed to `execCommand()`
+- **THEN** `client.ExecRequest(ctx, command, sessionKey)` is called
+- **AND** the gateway returns immediately with an `ExecApprovalRequestResult` containing `{ID, Status, Decision}`
 
 #### Scenario: Submit and auto-approve an unresolved request
 
-- **GIVEN** input that starts with `!!`
-- **WHEN** the stripped command is passed to `execCommand()` and `client.ExecRequest(ctx, command, sessionKey)` returns an `ExecApprovalRequestResult` with an empty `Decision`
+- **GIVEN** `client.ExecRequest` returned an `ExecApprovalRequestResult` with an empty `Decision` (not yet resolved by gateway policy)
+- **WHEN** the client handles the result
 - **THEN** the client auto-approves via `client.ExecResolve(ctx, id, "allow-once")`
 
 #### Scenario: Approval already resolved by gateway policy

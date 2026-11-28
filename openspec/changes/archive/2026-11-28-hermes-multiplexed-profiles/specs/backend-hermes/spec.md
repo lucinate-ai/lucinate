@@ -1,18 +1,9 @@
 ## RENAMED Requirements
 
 - FROM: `### Requirement: One profile, one agent`
-- TO: `### Requirement: Profiles are agents`
+- TO: `### Requirement: Profiles are agents
 
-## MODIFIED Requirements
-
-### Requirement: Profiles are agents
-
-`ListAgents` SHALL report the profiles the gateway serves (`profiles.list`), one agent per
-profile, using the profile name as the agent identifier and carrying the profile's model. When
-the gateway does not answer `profiles.list`, the backend SHALL fall back to a single synthetic
-entry (ID `hermes`) named after the profile the gateway reports. The profile list SHALL be read
-from the gateway, never from the local filesystem. `CreateAgent` and `DeleteAgent` SHALL both be
-rejected with clear errors pointing the user at server-side profile configuration on the host.
+`ListAgents` SHALL report one agent per profile the gateway serves (`profiles.list`), using the profile name as the agent identifier and carrying the profile's model. The list SHALL come from the gateway, never the local filesystem. A gateway without `profiles.list` SHALL fall back to a single synthetic agent (ID `hermes`). `CreateAgent` and `DeleteAgent` SHALL be rejected with clear errors pointing at server-side profile configuration.
 
 #### Scenario: The agent picker lists the gateway's profiles
 
@@ -81,11 +72,12 @@ agents SHALL NOT imply they can be created or deleted from the client), and
 - **AND** the stored secret slot holds the gateway session token
   (`HERMES_DASHBOARD_SESSION_TOKEN`)
 
-#### Scenario: Status reports the gateway
+#### Scenario: Gateway status is reported
 
 - **GIVEN** a connected Hermes backend
-- **WHEN** the user invokes `/status`
-- **THEN** it reports the gateway endpoint, auth mode, model, and active session
+- **WHEN** capabilities are reported
+- **THEN** `GatewayStatus` is `true`, and `/status` reports the gateway endpoint, auth mode, model, and active session
+- **AND** `/stats` (plus live header usage) works via `UsageBackend`
 
 ## ADDED Requirements
 
