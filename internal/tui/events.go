@@ -35,6 +35,23 @@ type toolEventData struct {
 	IsError    bool            `json:"isError,omitempty"`
 }
 
+// askEventData is the shape of the AgentEvent.Data map for stream=="ask"
+// events — the gateway's approval/clarify questions the user answers from
+// the panel above the composer.
+type askEventData struct {
+	SessionKey string `json:"sessionKey"`
+	RequestID  string `json:"requestId"`
+	// Token is opaque: the backend uses it to find the pending ask, so it
+	// is echoed back unchanged in the answer.
+	Token       string   `json:"token"`
+	Kind        string   `json:"kind"` // "approval" | "clarify" | "cancel"
+	Question    string   `json:"question"`
+	Choices     []string `json:"choices"`
+	Command     string   `json:"command"`
+	Description string   `json:"description"`
+	Cwd         string   `json:"cwd"`
+}
+
 // toolResultPayload mirrors the gateway's ToolResult shape just enough to
 // pull a one-line error message out of a failed tool result. Full output
 // rendering is intentionally deferred — see the "expand/collapse" follow-up
@@ -471,7 +488,11 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
 		slog.Debug("agent event parse error", "err", err)
 		return nil
 	}
-	if agentEv.Stream != "tool" {
+	switch agentEv.Stream {
+	case "ask":
+		return m.handleAskEvent(agentEv)
+	case "tool":
+	default:
 		return nil
 	}
 
@@ -537,6 +558,49 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
 		m.updateViewport()
 		return nil
 	}
+	return nil
+}
+
+// handleAskEvent stores a pending approval/clarify question on the model so
+// the panel above the composer can render it and the chat's key handler can
+// answer it. The draft is never touched.
+func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
+	rawData, err := json.Marshal(agentEv.Data)
+	if err != nil {
+		slog.Debug("ask event marshal error", "err", err)
+		return nil
+	}
+	var ad askEventData
+	if err := json.Unmarshal(rawData, &ad); err != nil {
+		slog.Debug("ask event parse error", "err", err)
+		return nil
+	}
+	if ad.Kind == "cancel" {
+		// The gateway withdrew the ask (request.cancel): close its panel.
+		if m.ask != nil && (ad.RequestID == "" || m.ask.requestID == ad.RequestID) {
+			m.ask = nil
+			m.applyLayout()
+			m.updateViewport()
+		}
+		return nil
+	}
+	if ad.RequestID == "" && ad.Token == "" {
+		return nil
+	}
+	slog.Debug("ask event", "kind", ad.Kind, "request_id", ad.RequestID, "token", ad.Token, "session", ad.SessionKey)
+	m.ask = &pendingAsk{
+		sessionKey:  ad.SessionKey,
+		requestID:   ad.RequestID,
+		token:       ad.Token,
+		kind:        ad.Kind,
+		question:    ad.Question,
+		choices:     ad.Choices,
+		command:     ad.Command,
+		description: ad.Description,
+		cwd:         ad.Cwd,
+	}
+	m.applyLayout()
+	m.updateViewport()
 	return nil
 }
 
