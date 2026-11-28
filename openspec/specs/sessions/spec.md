@@ -6,11 +6,7 @@ A session is the unit of conversation between lucinate and an agent: it is creat
 ## Requirements
 ### Requirement: Session creation and deterministic keys
 
-The system SHALL create a session when the user selects an agent in the agent picker (see the `agents` spec). It SHALL call `client.CreateSession(agentID, key)` and pass the returned `sessionKey` to `newChatModel()`.
-
-When choosing the key, the system SHALL first prefer the agent's external-messaging conversation (see the `Messaging-conversation default session` requirement). When the agent has no such conversation, the key SHALL fall back to the deterministic default: `MainKey` for the connection's default agent, and the literal `"main"` (deterministic for non-default agents, based on agent ID) otherwise — so the same fallback session is restored on restart.
-
-The same default-key rule (messaging preference, then the `MainKey`/`"main"` fallback) SHALL be reused by the one-shot CLI mode: `app.Send` (`lucinate send`), so a scripted dispatch lands on the same conversation as "open the picker, pick the agent, hit enter". See the `one-shot` spec for the full lifecycle.
+Picking an agent (see the `agents` spec) SHALL create a session by calling `client.CreateSession(agentID, key)` and passing the returned `sessionKey` to `newChatModel()`. The key SHALL prefer the agent's external-messaging conversation (see `Messaging-conversation default session`), else SHALL fall back to the deterministic default: `MainKey` for the connection's default agent, the literal `"main"` otherwise. One-shot `app.Send` (`lucinate send`) SHALL reuse this default-key rule.
 
 #### Scenario: Picking an agent creates a session
 - **WHEN** the user selects an agent in the agent picker
@@ -30,16 +26,23 @@ The same default-key rule (messaging preference, then the `MainKey`/`"main"` fal
 #### Scenario: One-shot dispatch lands on the same conversation
 - **WHEN** `app.Send` (`lucinate send`) creates a session
 - **THEN** it prefers the same messaging conversation, otherwise uses `MainKey` for the default agent and the literal `"main"` for any other agent
-- **AND** the dispatch lands on the same conversation as picking the agent interactively
+- **AND** the dispatch lands on the same conversation as picking the agent interactively ("open the picker, pick the agent, hit enter")
+
+> **Detail:** See the `one-shot` spec for the full one-shot lifecycle.
 
 ### Requirement: Session key override from the chat launcher
 
-`lucinate chat --session <key>` SHALL override the default key at the picker's `CreateSession` site: `AppModel.initialSession` is consumed in the `viewSelect` block of `update`, beating the messaging-conversation default as well as the literal `"main"` and `MainKey`. When the override is present the messaging-conversation lookup SHALL be skipped entirely. The override SHALL be one-shot — cleared once consumed so a follow-up agent pick on the same picker does not keep landing on the original key. See the `chat-launch` spec.
+`lucinate chat --session <key>` SHALL override the default key at the picker's `CreateSession` site, beating the messaging-conversation default as well as the literal `"main"` and `MainKey`. When the override is present the messaging-conversation lookup SHALL be skipped entirely. The override SHALL be one-shot — cleared once consumed so a follow-up agent pick on the same picker does not keep landing on the original key. See the `chat-launch` spec.
 
 #### Scenario: Explicit session key beats the defaults
 - **GIVEN** `lucinate chat --session <key>`
 - **WHEN** the `viewSelect` block of `update` consumes `AppModel.initialSession`
 - **THEN** the supplied key is used instead of the messaging-conversation default, the literal `"main"`, or `MainKey`
+
+#### Scenario: Override skips the messaging lookup
+- **GIVEN** `lucinate chat --session <key>`
+- **WHEN** the agent is picked
+- **THEN** the messaging-conversation lookup is not performed
 
 #### Scenario: Override is cleared after use
 - **GIVEN** a session-key override has been consumed
@@ -72,23 +75,20 @@ History depth (N) SHALL be configurable; see the `chat-ux` spec (history depth).
 
 ### Requirement: Session browser
 
-`/sessions` SHALL emit `showSessionsMsg{}`, which navigates to the sessions view (`sessionsModel` in `internal/tui/sessions.go`). The model SHALL call `client.SessionsList(agentID)` and parse the response into `sessionItem` values grouped into two lists:
-
-- **Conversations** — regular sessions.
-- **Scheduled** — sessions whose key contains `:cron:`, used by scheduled/automated agents.
-
-Both lists SHALL be sorted by `updatedAt` descending. Selecting a session SHALL return `sessionSelectedMsg` and a new `chatModel` SHALL be constructed with the chosen key, loading its history.
+`/sessions` SHALL emit `showSessionsMsg{}` to navigate to the sessions view (`sessionsModel`). The model SHALL call `client.SessionsList(agentID)` and parse the response into `sessionItem` values grouped into two lists: **Conversations** (regular sessions) and **Scheduled** (sessions whose key contains `:cron:`). Both lists SHALL be sorted by `updatedAt` descending. Selecting a session SHALL return `sessionSelectedMsg` and construct a new `chatModel` with the chosen key, loading its history.
 
 #### Scenario: Opening the session browser
 
 - **WHEN** the user runs `/sessions`
-- **THEN** `showSessionsMsg{}` navigates to the sessions view (`sessionsModel`), which calls `client.SessionsList(agentID)` and parses the response into `sessionItem` values
+- **THEN** `showSessionsMsg{}` navigates to the sessions view (`sessionsModel` in `internal/tui/sessions.go`), which calls `client.SessionsList(agentID)` and parses the response into `sessionItem` values
 
 #### Scenario: Sessions grouped and sorted
 
 - **WHEN** the sessions list is built
 - **THEN** regular sessions appear under Conversations and sessions whose key contains `:cron:` appear under Scheduled
 - **AND** both lists are sorted by `updatedAt` descending
+
+> **Detail:** `:cron:` keys are used by scheduled/automated agents.
 
 #### Scenario: Selecting a session opens its chat
 
@@ -97,7 +97,7 @@ Both lists SHALL be sorted by `updatedAt` descending. Selecting a session SHALL 
 
 ### Requirement: Compact command
 
-`/compact` SHALL use the confirmation pattern (see the `commands` spec, confirmation pattern) before taking action. It SHALL call `backend.SessionCompact()`, which summarises older messages in the session context to reduce token usage. On OpenClaw the gateway SHALL run the pass server-side; on the OpenAI-compatible backend the pass SHALL run locally (a streaming `POST /v1/chat/completions` against the agent's configured model — see the `backend-openai` spec, compaction). While the pass is in flight the confirmation handler SHALL show a pending `Compacting session…` system row with the streaming spinner attached. On success the placeholder SHALL be replaced in place with `Session compacted.`; the smaller context SHALL be picked up on the next chat send.
+`/compact` SHALL use the confirmation pattern (see the `commands` spec) before taking action. It SHALL call `backend.SessionCompact()` to summarise older messages and reduce token usage — server-side on OpenClaw, locally on the OpenAI-compatible backend. While in flight a pending `Compacting session…` row with the streaming spinner SHALL be shown. On success it SHALL be replaced in place with `Session compacted.`; the smaller context SHALL be picked up on the next chat send.
 
 #### Scenario: Compact confirmed and run server-side
 
@@ -111,6 +111,8 @@ Both lists SHALL be sorted by `updatedAt` descending. Selecting a session SHALL 
 - **WHEN** `/compact` runs
 - **THEN** the pass runs locally as a streaming `POST /v1/chat/completions` against the agent's configured model
 
+> **Detail:** See the `backend-openai` spec (compaction) for the local pass. The pending row is shown by the confirmation handler.
+
 #### Scenario: Compact succeeds
 
 - **WHEN** the compaction pass completes successfully
@@ -119,7 +121,7 @@ Both lists SHALL be sorted by `updatedAt` descending. Selecting a session SHALL 
 
 ### Requirement: Reset command
 
-`/reset` SHALL use the confirmation pattern (see the `commands` spec, confirmation pattern) before taking action. It SHALL call `backend.SessionDelete()` to permanently remove the session, then immediately create a replacement via `backend.CreateSession()`. While the round-trip is in flight the chat view SHALL show a pending `Clearing session…` system row with the spinner attached. On success the new session key SHALL be returned as `sessionClearedMsg{newSessionKey}` and the chat model SHALL reinitialise with an empty history; on error the placeholder SHALL be replaced in place with the error.
+`/reset` SHALL use the confirmation pattern (see the `commands` spec) before taking action. It SHALL permanently remove the session via `backend.SessionDelete()`, then immediately create a replacement via `backend.CreateSession()`, showing a pending `Clearing session…` row with the spinner meanwhile. On success `sessionClearedMsg{newSessionKey}` SHALL be returned and the chat model SHALL reinitialise with empty history; on error the placeholder SHALL be replaced in place with the error.
 
 #### Scenario: Reset deletes and replaces the session
 
@@ -138,20 +140,15 @@ Both lists SHALL be sorted by `updatedAt` descending. Selecting a session SHALL 
 
 ### Requirement: Message queueing while a response is in flight
 
-While `m.sending == true` (a response is in flight), new user input SHALL be appended to `m.pendingMessages []string` rather than sent immediately. This prevents messages from being dropped when the user types quickly.
-
-After each response, `drainQueue()` (in `chat.go`) SHALL:
-
-1. If there are pending messages, dequeue the first one and send it as if the user typed it fresh (including command detection, skill prepend, etc.).
-2. Refresh history once the queue is fully drained.
-
-Local (`!`) and remote (`!!`) exec results SHALL also trigger queue draining. See the `shell-execution` spec for the exec flow.
+While `m.sending == true` (a response is in flight), new user input SHALL be appended to `m.pendingMessages []string` rather than sent immediately. After each response, `drainQueue()` (in `chat.go`) SHALL dequeue the first pending message, if any, and send it as if freshly typed, and SHALL refresh history once the queue is fully drained. Local (`!`) and remote (`!!`) exec results SHALL also trigger queue draining. See the `shell-execution` spec.
 
 #### Scenario: Input queued during a response
 
 - **GIVEN** `m.sending == true`
 - **WHEN** the user submits new input
 - **THEN** it is appended to `m.pendingMessages` rather than sent immediately
+
+> **Detail:** Queueing prevents messages from being dropped when the user types quickly.
 
 #### Scenario: Queue drained after a response
 
@@ -177,9 +174,7 @@ Local (`!`) and remote (`!!`) exec results SHALL also trigger queue draining. Se
 
 ### Requirement: Messaging-conversation default session
 
-When opening an agent, the system SHALL prefer the external-messaging conversation the user holds with that agent (e.g. a Telegram DM) over the literal `"main"`/`MainKey` default. The conversation SHALL be identified by `backend.PickMessagingSessionKey`, which reads the structured `channel`, `kind`, `origin`, and `deliveryContext` fields returned by `sessions.list` — it SHALL NOT parse the opaque session key. A session qualifies when it is a one-to-one (`direct`) conversation that carries both a messaging channel and a peer identity. When several qualify, the most-recently-updated one SHALL be chosen. This rule SHALL apply at every open-agent site: the agent picker, the in-chat `/agent` switch, and one-shot `lucinate send`.
-
-The lookup SHALL fail safe: on any error, or when no session qualifies, the system SHALL fall back to the existing `MainKey`/`"main"` default and SHALL NOT block opening the agent.
+When opening an agent, the system SHALL prefer the user's external-messaging conversation with it (e.g. a Telegram DM) over the `"main"`/`MainKey` default, chosen by `backend.PickMessagingSessionKey` from `sessions.list` structured fields, never by parsing the opaque key. Only `direct` conversations with a channel and peer qualify; the newest SHALL win. This SHALL apply at the picker, `/agent`, and `lucinate send`. On error or no match it SHALL fall back to `MainKey`/`"main"` without blocking.
 
 #### Scenario: Telegram DM preferred over a blank main session
 - **GIVEN** an agent whose activity is a Telegram direct conversation
@@ -190,6 +185,14 @@ The lookup SHALL fail safe: on any error, or when no session qualifies, the syst
 - **WHEN** a candidate session is evaluated for the messaging default
 - **THEN** its channel, direct/group kind, and peer identity are read from the `channel`/`kind`/`origin`/`deliveryContext` fields
 - **AND** the opaque session key is not parsed
+
+#### Scenario: Only one-to-one messaging conversations qualify
+- **WHEN** a candidate session is evaluated for the messaging default
+- **THEN** it qualifies only if it is a one-to-one (`direct`) conversation carrying both a messaging channel and a peer identity
+
+#### Scenario: Rule applies at every open-agent site
+- **WHEN** an agent is opened from the agent picker, the in-chat `/agent` switch, or one-shot `lucinate send`
+- **THEN** the messaging-conversation default applies
 
 #### Scenario: Most recent messaging conversation wins
 - **GIVEN** an agent with more than one messaging direct conversation

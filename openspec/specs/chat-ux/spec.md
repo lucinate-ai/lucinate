@@ -6,7 +6,14 @@ Define the interactive chat surface of lucinate: how the input box interprets ke
 ## Requirements
 ### Requirement: Input key bindings
 
-The chat input box SHALL interpret the following key bindings:
+The chat input box SHALL interpret the key bindings listed in the scenario below (send, newline, word delete, message recall, slash-menu completion, history scrolling, transcript selection, and cancel).
+
+Alt+Enter SHALL be configured via `ta.KeyMap.InsertNewline.SetKeys("alt+enter")` in `chat.go`. Shift+Enter SHALL NOT be supported — `ReportAllKeysAsEscapeCodes` is disabled to preserve shifted punctuation input.
+
+#### Scenario: Key binding table
+- **GIVEN** the chat input box is focused
+- **WHEN** the user presses one of the keys below
+- **THEN** the corresponding action is taken:
 
 | Key | Action |
 |---|---|
@@ -22,8 +29,6 @@ The chat input box SHALL interpret the following key bindings:
 | Mouse click-drag | Select transcript text; copies to the clipboard on release |
 | Esc | Cancel in-progress response — or, with an active routine, end the routine and (if streaming) cancel the turn |
 
-Alt+Enter SHALL be configured via `ta.KeyMap.InsertNewline.SetKeys("alt+enter")` in `chat.go`. Shift+Enter SHALL NOT be supported — `ReportAllKeysAsEscapeCodes` is disabled to preserve shifted punctuation input.
-
 #### Scenario: Newline binding uses Alt+Enter, not Shift+Enter
 - **GIVEN** the chat input box is focused
 - **WHEN** the user presses Alt+Enter
@@ -38,9 +43,9 @@ Alt+Enter SHALL be configured via `ta.KeyMap.InsertNewline.SetKeys("alt+enter")`
 
 ### Requirement: Message recall
 
-When the textarea is empty and the user presses Up arrow, the system SHALL pop the last entry in `m.pendingMessages` and insert it into the textarea with the cursor at the end, so that a recently queued message can be edited and resent without retyping it.
+When the textarea is empty and the user presses Up arrow, the system SHALL pop the last entry in `m.pendingMessages` into the textarea with the cursor at the end, so a queued message can be edited and resent.
 
-With no queued messages, Up SHALL start a bash-style walk back through previously submitted user messages (`historyBrowseIndex` / `historyBrowseValue` in `chat.go`): repeated Up steps older, Down steps newer, and reaching the newest entry clears the input. The walk SHALL end as soon as the recalled text is edited — Up/Down then revert to ordinary cursor movement within multi-line content. Because mouse capture is on by default, the terminal never synthesises arrow keys from the wheel, so scrolling cannot accidentally trigger a walk (see the "Scrolling, selection, and the mouse" requirement).
+With no queued messages, Up SHALL start a bash-style walk back through previously submitted user messages (`historyBrowseIndex` / `historyBrowseValue` in `chat.go`). The walk SHALL end as soon as the recalled text is edited.
 
 #### Scenario: Recall the last queued message
 - **GIVEN** the textarea is empty and `m.pendingMessages` has at least one entry
@@ -58,17 +63,20 @@ With no queued messages, Up SHALL start a bash-style walk back through previousl
 - **WHEN** the recalled text is edited
 - **THEN** the walk ends and Up/Down revert to ordinary cursor movement within multi-line content
 
+#### Scenario: Wheel scrolling cannot trigger a walk
+- **GIVEN** mouse capture is on by default
+- **WHEN** the user scrolls with the wheel
+- **THEN** the terminal never synthesises arrow keys, so no walk starts (see the "Scrolling, selection, and the mouse" requirement)
+
 ### Requirement: Streaming animation
 
-When a message is sent, the system SHALL immediately append an assistant message with `streaming: true` to the display so there is always visible feedback. A braille spinner (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`) SHALL animate at 120 ms intervals via `spinnerTickCmd()`; each frame increments `m.spinnerFrame` and re-renders the last message line.
+On send, the system SHALL immediately append an assistant message with `streaming: true`. A braille spinner SHALL animate at 120 ms intervals via `spinnerTickCmd()`. Deltas SHALL build the content in place; the final event SHALL set `streaming` false and stop the spinner, or remove the placeholder if no delta arrived.
 
-As delta events arrive from the gateway, the message content SHALL be built up in place. When the final event arrives, `streaming` SHALL be set to false and the spinner SHALL stop. If the final event arrives before any delta (empty response), the placeholder SHALL be removed from the display entirely.
-
-The same spinner SHALL also decorate pending system rows (`chatMessage.pending`) — the in-flight placeholders posted by `/compact` and `/reset` after confirmation. `hasStreamingMessage()` SHALL treat any pending system row as a reason to keep ticking, and the result handler SHALL swap the placeholder for the outcome via `replacePendingSystem` so the spinner is replaced in place rather than appended after. The confirmation-pattern wiring is captured in the `commands` spec, and the rendering side is captured in the `message-rendering` spec.
+The spinner SHALL also decorate pending system rows: `hasStreamingMessage()` SHALL keep ticking for them and `replacePendingSystem` SHALL swap in the outcome in place.
 
 #### Scenario: Placeholder appears immediately on send
 - **WHEN** a message is sent
-- **THEN** an assistant message with `streaming: true` is appended immediately
+- **THEN** an assistant message with `streaming: true` is appended immediately, so there is always visible feedback
 - **AND** the braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` animates at 120 ms intervals via `spinnerTickCmd()`, incrementing `m.spinnerFrame` and re-rendering the last message line
 
 #### Scenario: Deltas build content, final stops the spinner
@@ -84,13 +92,15 @@ The same spinner SHALL also decorate pending system rows (`chatMessage.pending`)
 #### Scenario: Pending system row keeps the spinner ticking
 - **GIVEN** a pending system row from `/compact` or `/reset` (`chatMessage.pending`)
 - **WHEN** `hasStreamingMessage()` is evaluated
-- **THEN** it treats the pending row as a reason to keep ticking, and `replacePendingSystem` swaps the placeholder for the outcome in place
+- **THEN** it treats the pending row as a reason to keep ticking, and `replacePendingSystem` swaps the placeholder for the outcome in place rather than appending after it
+
+> **Detail:** Pending system rows are the in-flight placeholders posted by `/compact` and `/reset` after confirmation. The confirmation-pattern wiring is captured in the `commands` spec, and the rendering side in the `message-rendering` spec.
 
 ### Requirement: Thinking levels
 
-The gateway SHALL support extended thinking for supported models. The level SHALL be stored in `m.thinkingLevel` and displayed in the header bar when set and not `"off"`. Valid levels SHALL be: `off`, `minimal`, `low`, `medium`, `high`.
+The gateway SHALL support extended thinking for supported models. The level SHALL be stored in `m.thinkingLevel` and shown in the header when set and not `"off"`. Valid levels SHALL be `off`, `minimal`, `low`, `medium`, `high`.
 
-`/think` (no argument) SHALL show the current level. `/think <level>` SHALL validate the input and call `client.SessionPatchThinking(sessionKey, level)` (command dispatch is captured in the `commands` spec). The spinner SHALL also appear while the model is thinking before any response deltas arrive, giving immediate feedback after sending.
+`/think` SHALL show the current level; `/think <level>` SHALL validate it and call `client.SessionPatchThinking(sessionKey, level)` (see the `commands` spec). The spinner SHALL also appear while the model thinks before any deltas arrive.
 
 #### Scenario: Show the current thinking level
 - **WHEN** the user runs `/think` with no argument
@@ -108,12 +118,11 @@ The gateway SHALL support extended thinking for supported models. The level SHAL
 
 ### Requirement: Header bar layout
 
-The header line SHALL show:
+The header line SHALL show agent, model, thinking, connection and update state on the left, and context usage and cost on the right. The renderer SHALL cap the percentage at 999% so a runaway numerator never widens the header past three digits.
 
-- **Left:** agent name · model ID (last path component) · thinking level (if set and not `off`) · connection status (only when not connected) · update-available badge (only when `prefs.UpdateChecksEnabled()` and the startup check found a newer release)
-- **Right:** context usage (`tokens: 65k/1.0m (7%)  $0.42`) when the gateway has reported a context window for the active session; otherwise the legacy `tokens: 125.5K (2.3K cached)  $0.42` shape.
-
-The renderer SHALL cap the percentage at 999% so a runaway numerator never widens the header past three digits.
+#### Scenario: Left-hand header content
+- **WHEN** the header is rendered
+- **THEN** the left side shows agent name · model ID (last path component) · thinking level (if set and not `off`) · connection status (only when not connected) · update-available badge (only when `prefs.UpdateChecksEnabled()` and the startup check found a newer release)
 
 #### Scenario: Right-hand context usage shape
 - **GIVEN** the gateway has reported a context window for the active session
@@ -127,15 +136,15 @@ The renderer SHALL cap the percentage at 999% so a runaway numerator never widen
 
 ### Requirement: Header context-usage and cost loading
 
-Two independent loads SHALL feed the right-hand side of the header:
-
-- `loadContextUsage()` SHALL populate `m.promptTokens` and `m.contextWindow`. It calls `SessionsList(agentID)`, finds the entry whose `key` matches `m.sessionKey`, and reads `totalTokens` (numerator — a per-turn prompt-token snapshot of `input + cacheRead + cacheWrite`, intentionally excluding output) and `contextTokens` (denominator), falling back to `defaults.contextTokens` when the entry omits the window. This is what makes the percentage scoped to the *current session*; the older approach of calling `SessionUsage("")` returned gateway-wide aggregates and pegged the value at 999%. The cmd SHALL refresh on chat init, on every `historyRefreshMsg` (so the percentage tracks turn-by-turn), and on `modelSwitchedMsg` (a new model can change the window). The handler SHALL discard results whose `sessionKey` no longer matches `m.sessionKey` so a navigated-away-and-back race cannot apply a stale snapshot.
-- `loadStats()` SHALL continue to call `client.SessionUsage()` for the cumulative cost figure shown on the right of the header (and for the `/stats` table). The percentage display SHALL fall back to its token+cache layout when `loadContextUsage` has not produced a window yet.
+Two independent loads SHALL feed the header's right side. `loadContextUsage()` SHALL populate `m.promptTokens` and `m.contextWindow` from the current session's `SessionsList` entry, SHALL refresh on chat init, `historyRefreshMsg`, and `modelSwitchedMsg`, and SHALL discard results whose `sessionKey` no longer matches `m.sessionKey`. `loadStats()` SHALL call `client.SessionUsage()` for the cumulative cost. The display SHALL fall back to the token+cache layout until a window is known.
 
 #### Scenario: Session-scoped context usage
 - **WHEN** `loadContextUsage()` runs
 - **THEN** it calls `SessionsList(agentID)`, matches the entry whose `key` is `m.sessionKey`, and reads `totalTokens` (numerator, `input + cacheRead + cacheWrite`, excluding output) and `contextTokens` (denominator)
 - **AND** falls back to `defaults.contextTokens` when the entry omits the window
+- **AND** populates `m.promptTokens` and `m.contextWindow`
+
+> **Detail:** `totalTokens` is a per-turn prompt-token snapshot that intentionally excludes output. Matching on the current session's entry is what scopes the percentage to the *current session*; the older approach of calling `SessionUsage("")` returned gateway-wide aggregates and pegged the value at 999%.
 
 #### Scenario: Refresh triggers
 - **WHEN** chat init, a `historyRefreshMsg`, or a `modelSwitchedMsg` occurs
@@ -166,15 +175,7 @@ The header background SHALL default to the accent purple but MAY be overridden p
 
 ### Requirement: Connection-status badge
 
-The connection-status badge SHALL be rendered in the error colour and SHALL appear only when the gateway connection is degraded:
-
-| Badge | Meaning |
-|---|---|
-| `⚠ disconnected` | The supervisor has just observed the WebSocket close; reconnect not yet attempted. |
-| `⟳ reconnecting` (or `attempt N`) | A reconnect attempt is in progress. The attempt counter is shown from the second attempt onwards. |
-| `✖ auth failed` | The gateway rejected the device token mid-session. The supervisor has stopped retrying — open `/connections` and re-pick the same connection so the connecting view's auth-recovery modal can prompt for a fix. |
-
-A matching one-line system message SHALL also be added to the chat scrollback on disconnect (`Lost gateway connection — attempting to reconnect…`) and on recovery (`Reconnected to gateway.`) so the event is visible even after the badge clears. The full lifecycle is captured in the `authentication` spec.
+The connection-status badge SHALL be rendered in the error colour and SHALL appear only when the gateway connection is degraded (`⚠ disconnected`, `⟳ reconnecting`, or `✖ auth failed`). A one-line system message SHALL also be added to the chat scrollback on disconnect and on recovery, so the event stays visible after the badge clears. The full lifecycle is captured in the `authentication` spec.
 
 #### Scenario: Disconnected badge on WebSocket close
 - **WHEN** the supervisor observes the WebSocket close before a reconnect attempt
@@ -189,7 +190,7 @@ A matching one-line system message SHALL also be added to the chat scrollback on
 - **GIVEN** the gateway rejected the device token mid-session
 - **WHEN** the header renders
 - **THEN** it shows `✖ auth failed` and the supervisor has stopped retrying
-- **AND** the user must open `/connections` and re-pick the same connection so the auth-recovery modal can prompt for a fix
+- **AND** the user must open `/connections` and re-pick the same connection so the connecting view's auth-recovery modal can prompt for a fix
 
 #### Scenario: Scrollback notes on disconnect and recovery
 - **WHEN** the connection drops and later recovers
@@ -197,14 +198,17 @@ A matching one-line system message SHALL also be added to the chat scrollback on
 
 ### Requirement: Update-available badge
 
-A second header badge — `↑ vX.Y.Z`, rendered in the same warn style as `⚠ disconnected` — SHALL appear when the daily startup update check finds a newer release. The check SHALL be owned by `internal/update`: a single `GET https://lucinate.ai/latest.json` with a 5-second timeout, fired once per day from `AppModel.Init()`. If anything goes wrong (offline, captive portal, malformed manifest, non-stable build), `update.Check` SHALL return `nil, nil` — no badge, no error.
-
-The badge SHALL be suppressed once the user has seen it: `prefs.LatestSeenVersion` records the manifest version on every successful check, and the badge SHALL appear only when the manifest moves *past* that version. The whole feature MAY be toggled off via the `Check for updates on startup` row in `/settings`, or set `LUCINATE_DISABLE_UPDATE_CHECK=1` for an unconditional opt-out (useful in CI). The manifest URL itself MAY be overridden via `LUCINATE_UPDATE_MANIFEST_URL` for local testing.
+A warn-style `↑ vX.Y.Z` header badge SHALL appear when the daily startup update check, owned by `internal/update`, finds a newer release. On any failure `update.Check` SHALL return `nil, nil` — no badge, no error. The badge SHALL appear only when the manifest version moves *past* `prefs.LatestSeenVersion`. The feature MAY be disabled via `/settings` or `LUCINATE_DISABLE_UPDATE_CHECK=1`, and the manifest URL MAY be overridden via `LUCINATE_UPDATE_MANIFEST_URL`.
 
 #### Scenario: Badge appears for a newer release
 - **GIVEN** update checks are enabled
 - **WHEN** the daily `GET https://lucinate.ai/latest.json` (5-second timeout, once per day from `AppModel.Init()`) finds a version past `prefs.LatestSeenVersion`
-- **THEN** the `↑ vX.Y.Z` badge appears in the warn style
+- **THEN** the `↑ vX.Y.Z` badge appears in the same warn style as `⚠ disconnected`
+
+#### Scenario: Badge suppressed once seen
+- **GIVEN** a successful check has recorded the manifest version in `prefs.LatestSeenVersion`
+- **WHEN** a later check returns the same version
+- **THEN** no badge appears
 
 #### Scenario: Check failure is silent
 - **WHEN** the check hits an error (offline, captive portal, malformed manifest, non-stable build)
@@ -212,51 +216,41 @@ The badge SHALL be suppressed once the user has seen it: `prefs.LatestSeenVersio
 
 #### Scenario: Opting out of the update check
 - **WHEN** the `Check for updates on startup` row in `/settings` is off, or `LUCINATE_DISABLE_UPDATE_CHECK=1` is set
-- **THEN** the update check is disabled
+- **THEN** the update check is disabled (the env var is an unconditional opt-out, useful in CI)
 - **AND** `LUCINATE_UPDATE_MANIFEST_URL` may override the manifest URL for local testing
 
 ### Requirement: View region order
 
-`chatModel.View()` (`internal/tui/chat.go`) SHALL assemble the chat view top→bottom in this fixed order. Every region between the header and the input SHALL reserve conversation-viewport height via `applyLayout`, and each SHALL render only when it has content:
-
-1. **Header** — the status bar (connection, agent, model, token/cost).
-2. **Info notifications** — informational one-shots such as `copied … to clipboard`, pinned just below the header.
-3. **Conversation viewport** — the scrollable transcript.
-4. **Completion menu** — slash-command / mention candidates, while active.
-5. **Routine status row** — when a routine is active.
-6. **Tool-activity strip** — what the agent is running this turn (collapses to a summary when idle).
-7. **Queued-message footer** — messages typed while a turn streams, awaiting dispatch.
-8. **Error notifications** — error one-shots.
-9. **Navigation-confirm prompt** — the y/n band shown while a `pendingNavConfirm` is pending (a routine cancel and/or queued-message discard); the bottommost region above the input, where the answer is typed.
-10. **Input box.**
-11. **Help line.**
-
-Informational and error notifications SHALL be deliberately split to opposite ends. An informational confirmation reads naturally at the top beside the status bar, while an error surfaces at the bottom next to the input, where the user will act on it. Both SHALL be drawn from the same `chatModel.notifications` store, filtered on the `isError` flag by `renderInfoNotifications` / `renderErrorNotifications`. The navigation-confirm prompt SHALL be rendered separately by `renderNavConfirm` off the `pendingNavConfirm` state — not the notification store — so it is present exactly while the question is pending and clears the instant it is answered.
+`chatModel.View()` (`internal/tui/chat.go`) SHALL assemble the chat view top→bottom in a fixed order. Every region between the header and the input SHALL reserve viewport height via `applyLayout` and SHALL render only when it has content. Info and error notifications SHALL sit at opposite ends, both drawn from `chatModel.notifications` filtered on `isError`. The navigation-confirm prompt SHALL be rendered by `renderNavConfirm` off `pendingNavConfirm` state, not the notification store.
 
 #### Scenario: Fixed top-to-bottom region order
 - **WHEN** `chatModel.View()` assembles the chat view
 - **THEN** regions render in order: header, info notifications, conversation viewport, completion menu, routine status row, tool-activity strip, queued-message footer, error notifications, navigation-confirm prompt, input box, help line
 - **AND** each region between header and input reserves viewport height via `applyLayout` and renders only when it has content
 
+> **Detail:** Region contents: header (status bar: connection, agent, model, token/cost); info notifications (one-shots such as `copied … to clipboard`); conversation viewport (scrollable transcript); completion menu (slash-command / mention candidates, while active); routine status row (when a routine is active); tool-activity strip (collapses to a summary when idle); queued-message footer (messages typed while a turn streams); error notifications; navigation-confirm prompt (the y/n band for a routine cancel and/or queued-message discard, where the answer is typed); input box; help line.
+
 #### Scenario: Notifications split to opposite ends
 - **GIVEN** the shared `chatModel.notifications` store filtered on `isError`
 - **WHEN** notifications render
 - **THEN** informational rows pin to the top just below the header via `renderInfoNotifications` and error rows drop toward the bottom above the input via `renderErrorNotifications`
 
+> **Detail:** An informational confirmation reads naturally beside the status bar, while an error surfaces next to the input, where the user will act on it.
+
 #### Scenario: Navigation-confirm prompt sits directly above the input
 - **GIVEN** a `pendingNavConfirm` is pending
 - **WHEN** `chatModel.View()` assembles the chat view
 - **THEN** `renderNavConfirm` draws the prompt as the bottommost region above the input box, below the error-notification region, and `applyLayout` reserves its height
+- **AND** the prompt is present exactly while the question is pending and clears the instant it is answered
 
 ### Requirement: Notifications
 
-Ephemeral state messages — confirmation prompts, cancel acks, routine state changes (see the `routines` spec) — SHALL render as one or more width-padded rows, styled with `statusStyle` (or `errorStyle` for is-error rows). They SHALL be split by kind: informational rows pin to the top just below the header, and error rows drop to the bottommost region below the queued-message footer (see the "View region order" requirement for how they sit relative to the other regions).
+Ephemeral state messages SHALL render as width-padded rows styled with `statusStyle` (`errorStyle` for errors), info at the top, errors at the bottom. They SHALL live in `chatModel.notifications` (`internal/tui/notifications.go`), outside `m.messages`, and SHALL be cleared by the Enter handler on non-empty submit and on empty-Enter routine advance. `m.notify`, `m.notifyError`, `m.clearNotifications` SHALL be the only entry points, each calling `applyLayout()`; empty text SHALL be dropped.
 
-The store SHALL be `chatModel.notifications []notification` (`internal/tui/notifications.go`). Notifications SHALL live outside `m.messages`, so they survive `historyRefreshMsg` and never reach the gateway. They SHALL be cleared at the top of the Enter handler whenever the user submits a non-empty input, and on the empty-Enter routine-advance path — the assumption is that any state worth showing in a notification has been read or no longer applies once the user takes their next action.
-
-`m.notify(text)`, `m.notifyError(text)`, and `m.clearNotifications()` SHALL be the only entry points; each SHALL call `applyLayout()` so the conversation viewport reflows when notifications appear or disappear. Empty text SHALL be dropped silently so callers can `notify(maybeFmt(...))` without a guard.
-
-This replaced the older pattern of appending `chatMessage{role:"system"}` rows for transient state. Persistent client-side rows (the inline `! cmd` / `!! cmd` shell-execution scrollback, gateway connect/disconnect notes, the `/help` / `/stats` / `/skills` info dumps) still go in `m.messages` because their value is in being scrollable history, not in a one-shot read.
+#### Scenario: Notification rows split by kind
+- **GIVEN** a confirmation prompt, cancel ack, or routine state change (see the `routines` spec) is shown
+- **WHEN** the chat view renders
+- **THEN** informational rows pin to the top just below the header and error rows drop to the bottommost region below the queued-message footer (see the "View region order" requirement)
 
 #### Scenario: Notifications survive history refresh
 - **GIVEN** notifications live in `chatModel.notifications` outside `m.messages`
@@ -267,6 +261,8 @@ This replaced the older pattern of appending `chatMessage{role:"system"}` rows f
 - **WHEN** the user submits a non-empty input, or takes the empty-Enter routine-advance path
 - **THEN** notifications are cleared at the top of the Enter handler
 
+> **Detail:** The assumption is that any state worth showing in a notification has been read or no longer applies once the user takes their next action.
+
 #### Scenario: Only entry points, reflow, empty dropped
 - **WHEN** `m.notify(text)`, `m.notifyError(text)`, or `m.clearNotifications()` is called
 - **THEN** each calls `applyLayout()` so the viewport reflows
@@ -276,26 +272,26 @@ This replaced the older pattern of appending `chatMessage{role:"system"}` rows f
 - **WHEN** an inline `! cmd` / `!! cmd` shell-execution row, a gateway connect/disconnect note, or a `/help` / `/stats` / `/skills` info dump is produced
 - **THEN** it goes in `m.messages` because its value is in being scrollable history, not a one-shot read
 
+> **Detail:** The notification store replaced the older pattern of appending `chatMessage{role:"system"}` rows for transient state.
+
 ### Requirement: Routine status row
 
-When `m.activeRoutine != nil`, a single styled row SHALL render immediately above the input box:
-
-```
-routine: demo — AUTO — sent: 5/10 — next: <40-char preview>
-```
-
-`AUTO`/`MANUAL` SHALL reflect the controller's mode; `(paused)` SHALL be appended when `paused` is set. The row SHALL be sourced by `routineStatusLine()` and styled by `routineStatusStyle` in `routines_chat.go`. `applyLayout()` SHALL subtract one from the viewport height when a routine is active, mirroring the notification-row accounting. The full controller surface is captured in the `routines` spec.
+When `m.activeRoutine != nil`, a single styled row SHALL render immediately above the input box. `AUTO`/`MANUAL` SHALL reflect the controller's mode; `(paused)` SHALL be appended when `paused` is set. The row SHALL be sourced by `routineStatusLine()` and styled by `routineStatusStyle` in `routines_chat.go`. `applyLayout()` SHALL subtract one from the viewport height when a routine is active. The controller surface is captured in the `routines` spec.
 
 #### Scenario: Routine status row rendered above the input
 - **GIVEN** `m.activeRoutine != nil`
 - **WHEN** the chat view renders
 - **THEN** a single styled row like `routine: demo — AUTO — sent: 5/10 — next: <40-char preview>` renders immediately above the input box, sourced by `routineStatusLine()` and styled by `routineStatusStyle`
 - **AND** `AUTO`/`MANUAL` reflects the controller's mode and `(paused)` is appended when `paused` is set
-- **AND** `applyLayout()` subtracts one from the viewport height while a routine is active
+- **AND** `applyLayout()` subtracts one from the viewport height while a routine is active, mirroring the notification-row accounting
+
+```
+routine: demo — AUTO — sent: 5/10 — next: <40-char preview>
+```
 
 ### Requirement: Tool activity strip
 
-When the agent invokes a tool, it SHALL appear in an ephemeral strip above the input (not in the scrollback) — name, one-line argument summary, and a state glyph that animates while running and resolves to ✓ or ✖. Once the turn finishes the strip SHALL collapse to a one-line summary (`✓ called search ×3, read ×2`) that clears when the next turn begins. Lucinate SHALL opt into the `tool-events` capability on connect; backends without tool events (e.g. the OpenAI-compatible adapter) simply never emit them. Tool output bodies are not yet expandable — the rendering contract and the open follow-up for an expand/collapse affordance are captured in the `message-rendering` spec.
+When the agent invokes a tool, it SHALL appear in an ephemeral strip above the input (not in the scrollback) with its name, a one-line argument summary, and a state glyph that animates while running and resolves to ✓ or ✖. Once the turn finishes the strip SHALL collapse to a one-line summary that clears when the next turn begins. Lucinate SHALL opt into the `tool-events` capability on connect.
 
 #### Scenario: Tool invocation shows in the strip
 - **WHEN** the agent invokes a tool
@@ -311,11 +307,13 @@ When the agent invokes a tool, it SHALL appear in an ephemeral strip above the i
 - **WHEN** the agent runs
 - **THEN** no tool events are emitted even though lucinate opts into the `tool-events` capability on connect
 
+> **Detail:** Tool output bodies are not yet expandable — the rendering contract and the open follow-up for an expand/collapse affordance are captured in the `message-rendering` spec.
+
 ### Requirement: History depth
 
-The number of messages loaded from the gateway on session init SHALL be configurable. The default SHALL be 50. It MAY be changed via `/settings` ("History limit") in steps of 10 (range 10–500). The value SHALL be stored in `prefs.HistoryLimit` and passed to `loadHistory()` as the fetch limit.
+The number of messages loaded on session init SHALL be configurable, defaulting to 50; it MAY be changed via `/settings` ("History limit") in steps of 10 (range 10–500). The value SHALL be stored in `prefs.HistoryLimit` and passed to `loadHistory()` as the fetch limit.
 
-When restored history is non-empty, a dimmed separator row SHALL be rendered above the new turn, labelled with the relative time of the most recent restored message (`Resumed from 2h ago`, `…`). The label SHALL come from `formatSeparatorLabel` (`render.go`), driven by the `timestampMs` field on the synthetic separator `chatMessage` (the role is captured in the `message-rendering` spec). How history loading fits into the session lifecycle is captured in the `sessions` spec.
+When restored history is non-empty, a dimmed separator row SHALL render above the new turn, labelled by `formatSeparatorLabel` (`render.go`) with the relative time of the most recent restored message.
 
 #### Scenario: Configurable history limit
 - **WHEN** the user changes "History limit" in `/settings`
@@ -326,32 +324,28 @@ When restored history is non-empty, a dimmed separator row SHALL be rendered abo
 - **WHEN** the chat view renders
 - **THEN** a dimmed separator row appears above the new turn labelled with the relative time of the most recent restored message (e.g. `Resumed from 2h ago`), from `formatSeparatorLabel` driven by the `timestampMs` field on the synthetic separator `chatMessage`
 
+> **Detail:** The separator role is captured in the `message-rendering` spec; how history loading fits into the session lifecycle is captured in the `sessions` spec.
+
 ### Requirement: Mid-turn history resync
 
-After a turn finalises, the chat view SHALL fetch `chat.history` from the gateway and merge it into `m.messages`. The merge SHALL NOT be a wholesale replacement — that would wipe live state (the next routine step's placeholder, a system row the user just took an action on). (Tool activity lives outside `m.messages`, so it is untouched by the merge.)
+After a turn finalises, the chat view SHALL fetch `chat.history` and merge it into `m.messages`. The merge SHALL NOT be a wholesale replacement, which would wipe live state. It SHALL use a generation counter (`chatModel.gen`, a monotonic `uint64` starting at 1) stamped onto every appended row. Tests SHALL pin the contract: `TestMergeHistoryRefresh_PreservesLiveTail`, `TestMergeHistoryRefresh_NoLiveTail`, `TestHandleEvent_FinalBumpsGen`, `TestHandleEvent_FinalEmptyAckDoesNotBumpGen`.
 
-The mechanism SHALL be a generation counter:
+#### Scenario: Rows are stamped with the current gen
+- **WHEN** `appendMessage(...)` adds a row
+- **THEN** the current `m.gen` is stamped onto it
 
-- `chatModel.gen` is a monotonically increasing `uint64` (starts at 1).
-- Every `appendMessage(...)` stamps the current `m.gen` onto the row.
-- A successful `final` (or `error`/`aborted`) calls `bumpGen()`, which captures the current value as the "boundary" and then advances the counter. The boundary is what the just-issued `refreshHistoryAt(boundary)` carries.
-- When the resulting `historyRefreshMsg` lands, `mergeHistoryRefresh(server, boundary)` keeps every existing row with `gen > boundary` (the live tail — appended by the post-bump `drainQueue` / `maybeAdvanceRoutine` / recovery path) and prepends the server-fetched canonical state.
-
-Practical consequences:
-
-- Rows imported from `chat.history` carry `gen=0` (the chatMessage zero value), so any subsequent refresh treats them as history-side and replaces them cleanly.
-- Tool activity is not part of `m.messages` at all (it lives in `chatModel.activeTools`, rendered in the tool-activity strip), so the merge neither preserves nor wipes it — it is reset per turn independently.
-- Empty `final` acks (the gateway ping that arrives before any real content) intentionally do NOT bump the gen, because no turn has actually completed.
-
-Tests SHALL pin the contract: `TestMergeHistoryRefresh_PreservesLiveTail`, `TestMergeHistoryRefresh_NoLiveTail`, `TestHandleEvent_FinalBumpsGen`, `TestHandleEvent_FinalEmptyAckDoesNotBumpGen`.
+#### Scenario: Final bumps the gen
+- **WHEN** a successful `final` (or `error`/`aborted`) arrives
+- **THEN** `bumpGen()` captures the current value as the boundary, then advances the counter
+- **AND** the just-issued `refreshHistoryAt(boundary)` carries that boundary
 
 #### Scenario: Merge preserves the live tail
 - **GIVEN** a successful `final` called `bumpGen()` capturing a boundary and `refreshHistoryAt(boundary)` was issued
 - **WHEN** the `historyRefreshMsg` lands
-- **THEN** `mergeHistoryRefresh(server, boundary)` keeps every existing row with `gen > boundary` (the live tail) and prepends the server-fetched canonical state, rather than doing a wholesale replacement
+- **THEN** `mergeHistoryRefresh(server, boundary)` keeps every existing row with `gen > boundary` (the live tail — appended by the post-bump `drainQueue` / `maybeAdvanceRoutine` / recovery path) and prepends the server-fetched canonical state, rather than doing a wholesale replacement
 
 #### Scenario: Imported history rows are replaced cleanly
-- **GIVEN** rows imported from `chat.history` carry `gen=0`
+- **GIVEN** rows imported from `chat.history` carry `gen=0` (the chatMessage zero value)
 - **WHEN** a subsequent refresh runs
 - **THEN** they are treated as history-side and replaced cleanly
 
@@ -364,6 +358,8 @@ Tests SHALL pin the contract: `TestMergeHistoryRefresh_PreservesLiveTail`, `Test
 - **WHEN** the history merge runs
 - **THEN** the merge neither preserves nor wipes tool activity; it is reset per turn independently
 
+> **Detail:** Live state that a wholesale replacement would wipe includes the next routine step's placeholder and a system row the user just took an action on. Tool activity is rendered in the tool-activity strip.
+
 ### Requirement: Connect timeout
 
 Each (re)connect attempt SHALL have a per-attempt deadline applied to the WebSocket / HTTP handshake. The default SHALL be 15 seconds; the range SHALL be 5–300 seconds via `/settings` ("Connect timeout"). The configured value SHALL be loaded by `app.DefaultBackendFactory` (`app/factory.go`) for every backend dispatch, so the same setting governs the initial connect and the supervisor's reconnect attempts. It SHOULD be bumped when targeting a slow local LLM that cold-starts on first request.
@@ -374,13 +370,7 @@ Each (re)connect attempt SHALL have a per-attempt deadline applied to the WebSoc
 
 ### Requirement: Scrolling, selection, and the mouse
 
-The message history SHALL be a Bubble Tea viewport. Mouse capture (SGR cell-motion tracking) SHALL be on by default, which makes the three core interactions coexist cleanly:
-
-- **Wheel / trackpad scrolls the history.** Wheel events SHALL be forwarded to the viewport directly. Because tracking is on, the terminal never translates the wheel into arrow keys, so scrolling cannot collide with input recall. If the user has scrolled up, new streaming output SHALL NOT yank them back down; new messages SHALL re-anchor to the bottom only when already there (`GotoBottom()` after each update).
-- **Click-drag selects and copies.** Dragging over the transcript SHALL draw a reverse-video highlight; on release the selected text SHALL be copied to the clipboard (both OSC 52 through the terminal and the OS clipboard directly), with a "Copied …" confirmation row. This SHALL be implemented in `internal/tui/selection.go`. Selections SHALL be char-precise, span multiple lines, auto-scroll when dragged past the viewport edge, and strip styling from the copied text.
-- **Up/Down remain input recall.** The bash-style walk through previously submitted messages (and queued-message editing) SHALL own the arrow keys exclusively; scrolling never reaches them.
-
-Page Up/Down SHALL still scroll a page at a time. `/mouse off` SHALL opt out of capture, handing click-drag back to the terminal's native selection at the cost of wheel scrolling (the previous default behaviour); `/mouse on` SHALL restore the default.
+The message history SHALL be a Bubble Tea viewport with mouse capture (SGR cell-motion tracking) on by default. Wheel events SHALL scroll the viewport without yanking a scrolled-up user back down. Click-drag SHALL select and, on release, copy transcript text (`internal/tui/selection.go`). Up/Down SHALL own input recall exclusively. Page Up/Down SHALL scroll a page at a time. `/mouse off` SHALL opt out of capture; `/mouse on` SHALL restore it.
 
 #### Scenario: Wheel scrolls without hijacking recall
 - **GIVEN** mouse capture (SGR cell-motion tracking) is on by default
@@ -394,45 +384,43 @@ Page Up/Down SHALL still scroll a page at a time. `/mouse off` SHALL opt out of 
 
 #### Scenario: Click-drag selects and copies
 - **WHEN** the user drags over the transcript and releases
-- **THEN** a reverse-video highlight is drawn and the selected text is copied to the clipboard via OSC 52 and the OS clipboard directly, with a "Copied …" confirmation row
+- **THEN** a reverse-video highlight is drawn while dragging, and on release the selected text is copied to the clipboard via OSC 52 and the OS clipboard directly, with a "Copied …" confirmation row
 - **AND** selections are char-precise, span multiple lines, auto-scroll past the viewport edge, and strip styling from the copied text, as implemented in `internal/tui/selection.go`
+
+#### Scenario: Arrow keys remain input recall
+- **GIVEN** mouse capture is on
+- **WHEN** the user presses Up/Down
+- **THEN** the bash-style walk through previously submitted messages (and queued-message editing) handles them exclusively; scrolling never reaches them
 
 #### Scenario: Toggling mouse capture
 - **WHEN** the user runs `/mouse off`
-- **THEN** capture is opted out, handing click-drag back to the terminal's native selection at the cost of wheel scrolling
+- **THEN** capture is opted out, handing click-drag back to the terminal's native selection at the cost of wheel scrolling (the previous default behaviour)
 - **AND** `/mouse on` restores the default; Page Up/Down still scroll a page at a time
 
 ### Requirement: Model picker marks the model in use
 
-The model picker SHALL label the row of the model currently in use for the active session
-with a `(current)` marker, rendered alongside the model's display name. The marker SHALL be
-derived from the same reference used to pre-select that row — the qualified
-`<provider>/<id>` form, falling back to the bare id for backends that leave `provider` empty
-— so a model matches the marker exactly when it matches the pre-selection.
-
-The marker is the picker's answer to "which model am I on?", the question bare `/model`
-previously answered with a system message. Pre-selection alone is insufficient: it conveys
-the answer only while the cursor has not moved and no filter has been typed, and the picker
-opens straight into filter-typing mode. The marker SHALL therefore remain visible while the
-list is filtered and while the cursor is on another row, and SHALL be rendered for both the
-highlighted and non-highlighted row styles.
-
-When the session has no model set — an empty current-model reference — no row SHALL be
-marked. When the current model is not present in the list the gateway returned, no row SHALL
-be marked; the picker SHALL NOT synthesise an entry for it.
+The model picker SHALL mark the row of the model in use for the active session with `(current)`, derived from the same reference used to pre-select that row (`<provider>/<id>`, or the bare id when `provider` is empty). The marker SHALL stay visible while filtered and while the cursor is elsewhere, in both highlighted and non-highlighted row styles. With no model set, or a model absent from the gateway's list, no row SHALL be marked and the picker SHALL NOT synthesise an entry.
 
 #### Scenario: Current model is marked
 - **GIVEN** the session is using a model that appears in the picker's list
 - **WHEN** the picker is opened
 - **THEN** that model's row shows a `(current)` marker
 
+#### Scenario: Marker matches the pre-selection reference
+- **GIVEN** a backend that reports models as `<provider>/<id>`, or one that leaves `provider` empty
+- **WHEN** the picker is opened
+- **THEN** the `(current)` marker is rendered alongside the display name of the row whose qualified `<provider>/<id>` (or bare id) matches the current-model reference
+- **AND** a model carries the marker exactly when it matches the pre-selection
+
 #### Scenario: Marker survives filtering and cursor movement
 - **GIVEN** the picker is open with the current model marked
 - **WHEN** the user types a filter that still matches the current model, or moves the cursor to another row
 - **THEN** the current model's row still shows the `(current)` marker
 
+> **Detail:** The marker is the picker's answer to "which model am I on?", the question bare `/model` previously answered with a system message. Pre-selection alone is insufficient: it conveys the answer only while the cursor has not moved and no filter has been typed, and the picker opens straight into filter-typing mode.
+
 #### Scenario: No model set
-- **GIVEN** the session has no model set
+- **GIVEN** the session has no model set (an empty current-model reference)
 - **WHEN** the picker is opened
 - **THEN** no row shows a `(current)` marker
 

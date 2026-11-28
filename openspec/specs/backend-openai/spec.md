@@ -23,13 +23,15 @@ The OpenAI-compat backend (`internal/backend/openai`) lets lucinate talk to any 
 
 ### Requirement: Status payload
 
-`/status` SHALL return a `BackendStatus` carrying:
+`/status` SHALL return a `BackendStatus` carrying `Type: "openai"`, `BaseURL`, auth mode, `DefaultModel`, `AgentCount`, and the active agent's `History` size and message count. Files larger than `historyCountMaxBytes` (1 MiB) SHALL skip the count and the renderer SHALL fall back to size-only. The `BackendStatus` SHALL carry no `Gateway` block.
 
-- `Type: "openai"`, the configured `BaseURL`, the auth mode (`"API key"` or `"anonymous"`), and the configured `DefaultModel`.
-- `AgentCount` — the number of agent directories under the connection's store root.
-- `History` — the active agent's `history.jsonl` size and newline-counted message count. Files larger than `historyCountMaxBytes` (1 MiB) SHALL skip the count and the renderer SHALL fall back to size-only so an interactive command never blocks on a huge transcript.
+#### Scenario: Status payload fields
 
-The `BackendStatus` SHALL carry no `Gateway` block — that section is OpenClaw-specific and stays nil here.
+- **WHEN** `/status` builds a `BackendStatus` on an OpenAI-compat connection
+- **THEN** it carries `Type: "openai"`, the configured `BaseURL`, the auth mode (`"API key"` or `"anonymous"`), and the configured `DefaultModel`
+- **AND** `AgentCount` is the number of agent directories under the connection's store root
+- **AND** `History` is the active agent's `history.jsonl` size and newline-counted message count
+- **AND** the `Gateway` block stays nil because that section is OpenClaw-specific
 
 #### Scenario: Status for a connection with an API key
 
@@ -41,22 +43,24 @@ The `BackendStatus` SHALL carry no `Gateway` block — that section is OpenClaw-
 
 - **GIVEN** the active agent's `history.jsonl` is larger than `historyCountMaxBytes` (1 MiB)
 - **WHEN** `/status` builds the `History` section
-- **THEN** it skips the newline count and the renderer falls back to size-only so the command never blocks
+- **THEN** it skips the newline count and the renderer falls back to size-only so an interactive command never blocks on a huge transcript
 
 ### Requirement: `/think` is currently a no-op
 
-`/think` SHALL report `Thinking: false` so it is gated off, even though several OpenAI-compatible providers expose reasoning controls in their own request shapes (OpenAI's `reasoning.effort`, Ollama's `think` flag on reasoning models, DeepSeek's `<think>` tags, Anthropic-via-proxy's `thinking` block). Wiring `/think` to translate into the active provider's reasoning shape is a known gap — tracked in [#80](https://github.com/lucinate-ai/lucinate/issues/80).
+`/think` SHALL report `Thinking: false` so it is gated off, even though several OpenAI-compatible providers expose reasoning controls in their own request shapes. Wiring `/think` to translate into the active provider's reasoning shape is a known gap — tracked in [#80](https://github.com/lucinate-ai/lucinate/issues/80).
 
 #### Scenario: Thinking reported as disabled
 
 - **WHEN** capabilities are reported for the OpenAI-compat backend
 - **THEN** `/think` reports `Thinking: false` and is gated off
 
+> **Detail:** Provider reasoning controls that are not yet translated include OpenAI's `reasoning.effort`, Ollama's `think` flag on reasoning models, DeepSeek's `<think>` tags, and Anthropic-via-proxy's `thinking` block.
+
 ### Requirement: Connect and auth
 
 `Connect(ctx)` SHALL issue `GET /v1/models`. A 401 or 403 SHALL be surfaced as the canonical `api key required` error so the connecting view routes it to the API-key modal. Any other ≥400 response SHALL surface as `connect: HTTP <code>: <body>`.
 
-The API key SHALL be sent as `Authorization: Bearer <key>` when present and omitted otherwise (some endpoints — Ollama, vLLM without auth — accept anonymous requests). The auth modal SHALL call `StoreAPIKey`, which updates the in-memory key on the live backend and (via the `secretAwareOpenAIBackend` shim in `app/factory.go`) writes through to `~/.lucinate/secrets/secrets.json` so the next launch reuses it without re-prompting.
+The API key SHALL be sent as `Authorization: Bearer <key>` when present and omitted otherwise. The auth modal SHALL call `StoreAPIKey`, which updates the live backend and writes through to `~/.lucinate/secrets/secrets.json`.
 
 #### Scenario: Successful connect probes the models endpoint
 
@@ -90,7 +94,12 @@ The API key SHALL be sent as `Authorization: Bearer <key>` when present and omit
 
 ### Requirement: Agent storage layout
 
-Each agent SHALL own a directory under `~/.lucinate/agents/<connection-id>/<agent-id>/` containing:
+Each agent SHALL own a directory under `~/.lucinate/agents/<connection-id>/<agent-id>/` containing `agent.json`, `IDENTITY.md`, `SOUL.md`, and `history.jsonl`. All files SHALL be mode `0600` and the agent directory SHALL be `0700`. `agent.json` SHALL be rewritten via tempfile + rename. The agent ID SHALL be derived from the name via `slugify`. A sibling `~/.lucinate/agents/<connection-id>/.archive/` directory SHALL hold agents deleted with "Keep files" set.
+
+#### Scenario: Agent directory created with restrictive permissions
+
+- **WHEN** an agent is created
+- **THEN** its directory `~/.lucinate/agents/<connection-id>/<agent-id>/` is mode `0700` and contains `agent.json`, `IDENTITY.md`, `SOUL.md`, and `history.jsonl`, each mode `0600`
 
 | File            | Purpose                                                       |
 |-----------------|---------------------------------------------------------------|
@@ -99,16 +108,11 @@ Each agent SHALL own a directory under `~/.lucinate/agents/<connection-id>/<agen
 | `SOUL.md`       | Tone / values / working style — markdown, user-editable       |
 | `history.jsonl` | Append-only transcript, one JSON message per line             |
 
-All files SHALL be mode `0600` and the agent directory SHALL be `0700`. `agent.json` SHALL be rewritten via tempfile + rename so a crash mid-write can't truncate the metadata.
+#### Scenario: Kept-files deletions go to the archive directory
 
-The agent ID SHALL be derived from the user-supplied name via `slugify` (lowercase, alphanumerics and hyphens only) — the ID is also the session key, so it has to round-trip through gateway-protocol fields without escaping.
-
-A sibling `~/.lucinate/agents/<connection-id>/.archive/` directory SHALL hold agents the user deleted with the "Keep files" option set (see the delete-vs-archive requirement).
-
-#### Scenario: Agent directory created with restrictive permissions
-
-- **WHEN** an agent is created
-- **THEN** its directory `~/.lucinate/agents/<connection-id>/<agent-id>/` is mode `0700` and contains `agent.json`, `IDENTITY.md`, `SOUL.md`, and `history.jsonl`, each mode `0600`
+- **GIVEN** the user deletes an agent with the "Keep files" option set
+- **WHEN** the deletion completes
+- **THEN** the agent is held under the sibling `~/.lucinate/agents/<connection-id>/.archive/` directory (see the delete-vs-archive requirement)
 
 #### Scenario: Metadata write is crash-safe
 
@@ -123,17 +127,12 @@ A sibling `~/.lucinate/agents/<connection-id>/.archive/` directory SHALL hold ag
 
 ### Requirement: IDENTITY.md and SOUL.md seeding
 
-On create, the form SHALL seed both files with placeholders the user can edit on disk later:
-
-- `DefaultIdentity(name)` SHALL interpolate the agent's chosen name as the `Name:` header so the model addresses itself by the right label from turn one.
-- `DefaultSoul` SHALL be a static template covering tone and working style.
-
-Users SHALL be able to edit either file between sessions without going through the TUI — `SystemPrompt(agentID)` reloads from disk on every chat send.
+On create, the form SHALL seed both files with placeholders the user can edit on disk later. `DefaultIdentity(name)` SHALL interpolate the agent's chosen name as the `Name:` header; `DefaultSoul` SHALL be a static template covering tone and working style. Users SHALL be able to edit either file between sessions without going through the TUI — `SystemPrompt(agentID)` reloads from disk on every chat send.
 
 #### Scenario: Files seeded on create
 
 - **WHEN** an agent is created
-- **THEN** `IDENTITY.md` is seeded via `DefaultIdentity(name)` with the agent's chosen name as the `Name:` header
+- **THEN** `IDENTITY.md` is seeded via `DefaultIdentity(name)` with the agent's chosen name as the `Name:` header, so the model addresses itself by the right label from turn one
 - **AND** `SOUL.md` is seeded from the static `DefaultSoul` template
 
 #### Scenario: Edits picked up on next send
@@ -171,14 +170,13 @@ Users SHALL be able to edit either file between sessions without going through t
 
 ### Requirement: Delete vs archive
 
-`Backend.DeleteAgent(ctx, params)` SHALL dispatch on `params.DeleteFiles` (the user's keep-vs-delete-files toggle on the picker — see the deleting-an-agent behaviour in the `agents` spec):
+`Backend.DeleteAgent(ctx, params)` SHALL dispatch on `params.DeleteFiles`: `true` → `AgentStore.Delete`, `false` → `AgentStore.Archive` into `<root>/.archive/<id>-<unixts>/`. `AgentStore.List` SHALL filter by parsable `agent.json` at the top of each direct child of the picker root, so `.archive` is skipped. `DeleteAgent` SHALL call `LoadMeta` first to surface a "not found" error rather than silently succeeding on a stale agent ID.
 
-- `DeleteFiles=true` → `AgentStore.Delete` (`os.RemoveAll(AgentDir(id))`). The on-disk content is gone.
-- `DeleteFiles=false` → `AgentStore.Archive` renames the agent dir to `<root>/.archive/<id>-<unixts>/`. IDENTITY.md, SOUL.md, history.jsonl, and agent.json all survive verbatim so the user can recover them by hand.
+#### Scenario: Delete dispatches on the keep-files toggle
 
-`AgentStore.List` SHALL filter by parsable `agent.json` at the top of each direct child of the picker root, so the `.archive` directory is naturally skipped (it has no `agent.json` of its own and `LoadMeta` returns an error). No special-case is needed.
-
-`DeleteAgent` SHALL call `LoadMeta` first to surface a "not found" error rather than silently succeeding on a stale agent ID — important because the UI presence-toggles its `confirm-delete` action on `nameMatches()`, which can theoretically pass while the underlying agent has already vanished.
+- **GIVEN** `params.DeleteFiles` reflects the user's keep-vs-delete-files toggle on the picker (see the deleting-an-agent behaviour in the `agents` spec)
+- **WHEN** `Backend.DeleteAgent(ctx, params)` runs
+- **THEN** it dispatches to `AgentStore.Delete` when `true` and `AgentStore.Archive` when `false`
 
 #### Scenario: Delete with files removed
 
@@ -203,9 +201,11 @@ Users SHALL be able to edit either file between sessions without going through t
 - **WHEN** `DeleteAgent` runs
 - **THEN** its up-front `LoadMeta` call surfaces a "not found" error rather than silently succeeding
 
+> **Detail:** This matters because the UI presence-toggles its `confirm-delete` action on `nameMatches()`, which can theoretically pass while the underlying agent has already vanished.
+
 ### Requirement: Sessions and history
 
-Agent ≡ session, 1:1 — there SHALL be no session browser sub-list because there is nothing for it to list. `CreateSession` SHALL return the agent ID as the session key. `/reset` SHALL call `SessionDelete`, which clears `history.jsonl` (the agent metadata stays).
+Agent ≡ session, 1:1 — there SHALL be no session browser sub-list. `CreateSession` SHALL return the agent ID as the session key. `/reset` SHALL call `SessionDelete`, which clears `history.jsonl` (the agent metadata stays).
 
 `AppendMessage` SHALL write one JSON-encoded `Message` line per call and touch `UpdatedAt` so `List()` orders recent agents first. `LoadHistory(limit)` SHALL return up to `limit` most recent messages; `limit <= 0` returns the full transcript.
 
@@ -213,7 +213,7 @@ Agent ≡ session, 1:1 — there SHALL be no session browser sub-list because th
 
 - **WHEN** `CreateSession` runs
 - **THEN** it returns the agent ID as the session key
-- **AND** there is no session browser sub-list
+- **AND** there is no session browser sub-list, because there is nothing for it to list
 
 #### Scenario: Reset clears history but keeps metadata
 
@@ -262,20 +262,20 @@ The chat layer SHALL pass the active skill catalog through `ChatSendParams.Skill
 
 ### Requirement: Local compaction
 
-`/compact` SHALL run locally — there is no gateway-side compactor, so `SessionCompact` SHALL issue a streaming `POST /v1/chat/completions` against the agent's configured model with a summarisation prompt and the older portion of the transcript as context. Deltas SHALL be accumulated into a string without touching the events channel, so the compaction is invisible to the chat view. The accumulated text SHALL be written back to `history.jsonl` as a single `role: "system"` message with `Summary: true`, followed by the most recent `compactKeepTail` messages preserved verbatim. `compactMinHistory` SHALL gate the no-op-when-too-small case (returns success without a network round-trip).
-
-Streaming (rather than non-streaming) is intentional: some Ollama setups, particularly with reasoning-capable models, return an empty `message.content` on the non-streaming path while the streamed `delta.content` deltas produce the actual answer. Reusing the streaming code path means /compact works across the same compatibility matrix the regular chat send already covers.
-
-The `Summary` flag is what distinguishes a compact-produced digest from the legacy "skip stored system messages" defence in `runStream`: messages with `Summary: true` SHALL be forwarded on every turn after compaction, while any other `role: "system"` line in `history.jsonl` is still ignored. `ChatHistory` SHALL mirror the same rule so the digest renders in the chat view rather than vanishing on history refresh.
-
-A previously-compacted session that gets compacted again SHALL fold the existing summary into the new one — `renderTranscriptForCompact` includes prior summaries under a `summary:` label so multiple compactions don't lose detail accumulated across earlier passes.
-
-The transcript SHALL be dumped as labelled text inside a single `role: user` message, not forwarded as the literal user/assistant message sequence. Forwarding raw turns ends the request on `role: assistant` — and OpenAI-compatible servers (Ollama, vLLM, llama.cpp) interpret that as "the conversation is complete" and respond with empty content, defeating the summarisation. Wrapping the transcript in a user turn lets the model treat it as input data and produce the summary as a normal reply.
+`/compact` SHALL run locally: `SessionCompact` SHALL issue a streaming `POST /v1/chat/completions`, accumulate deltas off the events channel, and write a `role: "system"` `Summary: true` message plus the last `compactKeepTail` messages to `history.jsonl`. `compactMinHistory` SHALL gate a no-op. `runStream` and `ChatHistory` SHALL forward `Summary: true` messages. Re-compaction SHALL fold in prior summaries. The transcript SHALL be sent inside a single `role: user` message.
 
 #### Scenario: Compaction runs locally and stores a summary
 
 - **WHEN** the user issues `/compact` on a session with enough history
 - **THEN** `SessionCompact` issues a streaming `POST /v1/chat/completions` against the agent's configured model with a summarisation prompt and the older transcript, accumulates the deltas into a string without touching the events channel, and writes the result back to `history.jsonl` as a single `role: "system"` message with `Summary: true`, followed by the most recent `compactKeepTail` messages preserved verbatim
+- **AND** the compaction is invisible to the chat view, since there is no gateway-side compactor to delegate to
+
+#### Scenario: Compaction uses the streaming path deliberately
+
+- **GIVEN** an Ollama setup, particularly with a reasoning-capable model, that returns an empty `message.content` on the non-streaming path
+- **WHEN** `/compact` runs
+- **THEN** the streamed `delta.content` deltas produce the actual answer
+- **AND** reusing the streaming code path means `/compact` works across the same compatibility matrix the regular chat send already covers
 
 #### Scenario: Too-small history is a no-op
 
@@ -288,17 +288,20 @@ The transcript SHALL be dumped as labelled text inside a single `role: user` mes
 - **GIVEN** a stored `role: "system"` message with `Summary: true`
 - **WHEN** turns are sent and history is refreshed
 - **THEN** `runStream` and `ChatHistory` forward the `Summary: true` message on every turn while still ignoring any other `role: "system"` line, so the digest renders in the chat view rather than vanishing
+- **AND** the `Summary` flag is what distinguishes a compact-produced digest from the legacy "skip stored system messages" defence in `runStream`
 
 #### Scenario: Re-compacting folds in prior summaries
 
 - **GIVEN** a session that was already compacted
 - **WHEN** it is compacted again
-- **THEN** `renderTranscriptForCompact` includes prior summaries under a `summary:` label so detail accumulated across earlier passes is not lost
+- **THEN** the existing summary is folded into the new one: `renderTranscriptForCompact` includes prior summaries under a `summary:` label so detail accumulated across earlier passes is not lost
 
 #### Scenario: Transcript wrapped in a user turn
 
 - **WHEN** the transcript is sent for summarisation
 - **THEN** it is dumped as labelled text inside a single `role: user` message rather than the literal user/assistant sequence, so OpenAI-compatible servers (Ollama, vLLM, llama.cpp) do not see the request end on `role: assistant` and respond with empty content
+
+> **Detail:** Forwarding raw turns ends the request on `role: assistant`, which OpenAI-compatible servers interpret as "the conversation is complete", defeating the summarisation. Wrapping the transcript in a user turn lets the model treat it as input data and produce the summary as a normal reply.
 
 ### Requirement: A successful status is not a successful reply
 

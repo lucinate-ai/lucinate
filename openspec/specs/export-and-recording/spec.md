@@ -35,7 +35,14 @@ Transcripts SHALL be written to `<dataDir>/transcripts/` — `~/.lucinate/transc
 
 ### Requirement: Transcript filename shape
 
-Filenames SHALL follow `<kind>-<agent>-<session>-<UTCtimestamp>.md`, where `kind` is `record` or `export`. Agent and session names SHALL be passed through `sanitiseForPath`, which collapses anything outside `[A-Za-z0-9_-]` to `-` and trims separators — so `main session` becomes `main-session` and `Agent Name` becomes `Agent-Name`. The timestamp SHALL resolve to the second (`20060102T150405`); two recordings started inside the same second to the same session would collide and the second would truncate the first, which is fine in practice and avoided by `/record on` opening with `O_CREATE|O_TRUNC`.
+Filenames SHALL follow `<kind>-<agent>-<session>-<UTCtimestamp>.md`, where `kind` is `record` or `export`. Agent and session names SHALL be passed through `sanitiseForPath`, which collapses anything outside `[A-Za-z0-9_-]` to `-` and trims separators. The timestamp SHALL resolve to the second (`20060102T150405`).
+
+#### Scenario: Timestamp resolves to the second
+
+- **GIVEN** two recordings started inside the same second to the same session
+- **WHEN** their filenames are built with the `20060102T150405` timestamp
+- **THEN** they collide and the second truncates the first
+- **AND** this is fine in practice, with `/record on` opening the file with `O_CREATE|O_TRUNC`
 
 #### Scenario: Names sanitised for the filesystem
 
@@ -73,18 +80,21 @@ The body SHALL be plain Markdown: a header listing connection / agent / model / 
 
 ### Requirement: Canonical-history tap
 
-The chat view SHALL receive canonical messages through two `tea.Msg` types, both produced by `fetchHistory` in `internal/tui/history.go`:
-
-- `historyLoadedMsg` — initial fetch on chat-view entry.
-- `historyRefreshMsg` — server-canonical resync issued from the chat-event `final`/`error`/`aborted` handlers in `internal/tui/events.go`. The merge boundary keeps the live tail intact (see `mergeHistoryRefresh` in `chat.go`) but the `messages` slice on the message itself is the authoritative gateway view of the conversation up to that point.
-
-Both arms SHALL call `chatModel.recordCanonical(msg.messages)` after consuming the message. When `chatModel.recorder` is `nil` (recording is off) this SHALL be a no-op; otherwise the slice SHALL be forwarded to `recorder.writeNew`, which iterates and writes any rows it hasn't seen before.
+The chat view SHALL receive canonical messages through two `tea.Msg` types, `historyLoadedMsg` and `historyRefreshMsg`, both produced by `fetchHistory` in `internal/tui/history.go`. Both arms SHALL call `chatModel.recordCanonical(msg.messages)` after consuming the message. When `chatModel.recorder` is `nil` (recording is off) this SHALL be a no-op; otherwise the slice SHALL be forwarded to `recorder.writeNew`, which iterates and writes any rows it hasn't seen before.
 
 #### Scenario: Initial and refresh messages both feed the recorder
 
 - **GIVEN** the chat view processes a `historyLoadedMsg` or a `historyRefreshMsg`
 - **WHEN** the message is consumed
 - **THEN** `chatModel.recordCanonical(msg.messages)` is called with the authoritative gateway view
+
+#### Scenario: Origin of the two canonical message types
+
+- **GIVEN** the chat view is entered, or a chat event reaches `final`/`error`/`aborted`
+- **WHEN** `fetchHistory` runs
+- **THEN** `historyLoadedMsg` carries the initial fetch on chat-view entry
+- **AND** `historyRefreshMsg` carries the server-canonical resync issued from the `final`/`error`/`aborted` handlers in `internal/tui/events.go`
+- **AND** the merge boundary keeps the live tail intact (see `mergeHistoryRefresh` in `chat.go`), but the `messages` slice on the message itself is the authoritative gateway view of the conversation up to that point
 
 #### Scenario: Recording off is a no-op
 
@@ -95,15 +105,15 @@ Both arms SHALL call `chatModel.recordCanonical(msg.messages)` after consuming t
 
 ### Requirement: Deduplication of repeated canonical rows
 
-Because each canonical refresh delivers the entire history (capped by `historyLimit`), every row arrives repeatedly, so the system SHALL deduplicate before writing. `recorder.seenSig` SHALL be a `map[string]bool` keyed by `messageSignature(role, timestampMs, sourceText)`, where `sourceText` is `chatMessage.raw` when the row was glamour-rendered and `chatMessage.content` otherwise — preferring the markdown source guarantees the dedup key matches the bytes that get written and avoids ANSI-rendered assistant turns leaking escape codes into the transcript. The hash SHALL be FNV-64a, formatted alongside role and timestamp as `role|ts|hex` so a user/assistant collision on identical content is impossible and a repeated user message at a later timestamp is recorded.
-
-The signature set SHALL live only for the lifetime of one recording. A new `/record on` SHALL start with an empty set and reseed the file from scratch (the underlying `os.OpenFile` uses `O_TRUNC`).
+The system SHALL deduplicate canonical rows before writing. `recorder.seenSig` SHALL be a `map[string]bool` keyed by `messageSignature(role, timestampMs, sourceText)`, where `sourceText` is `chatMessage.raw` when glamour-rendered and `chatMessage.content` otherwise. The hash SHALL be FNV-64a, formatted as `role|ts|hex`. The set SHALL live only for one recording; a new `/record on` SHALL start with an empty set and reseed the file from scratch.
 
 #### Scenario: Repeated rows written once
 
 - **GIVEN** a canonical refresh redelivers rows already written in this recording
 - **WHEN** `recorder.writeNew` iterates the slice
 - **THEN** rows whose `messageSignature(role, timestampMs, sourceText)` is already in `recorder.seenSig` are skipped
+
+> **Detail:** each canonical refresh delivers the entire history (capped by `historyLimit`), so every row arrives repeatedly — hence the dedup.
 
 #### Scenario: Signature prefers markdown source
 
@@ -162,7 +172,7 @@ A write failure on `recordCanonical` (disk full, broken permissions, file remove
 
 ### Requirement: /export one-shot file dump
 
-`exportTranscript` in `commands.go` SHALL be the synchronous one-shot path. It SHALL open a fresh `export-...md` file, write the same header (with `kind = "export"`), and walk the supplied `[]chatMessage` slice — typically `m.messages` — applying the same role and content filters as the recorder. Streaming rows SHALL be skipped explicitly (so an export issued mid-turn doesn't capture a half-typed assistant message); empty content SHALL be skipped; `raw` SHALL win over `content` for rendered turns. The function SHALL return the resolved path so the chat view can surface it.
+`exportTranscript` in `commands.go` SHALL be the synchronous one-shot path. It SHALL open a fresh `export-...md` file, write the same header (with `kind = "export"`), and walk the supplied `[]chatMessage` slice applying the recorder's role and content filters. Streaming rows SHALL be skipped explicitly; empty content SHALL be skipped; `raw` SHALL win over `content` for rendered turns. It SHALL return the resolved path so the chat view can surface it.
 
 #### Scenario: Synchronous export with recorder filters
 
@@ -177,14 +187,22 @@ A write failure on `recordCanonical` (disk full, broken permissions, file remove
 - **WHEN** `/export` is issued
 - **THEN** the streaming row is skipped so the half-typed assistant message is not captured
 
+#### Scenario: Export applies recorder filters to `m.messages`
+
+- **WHEN** `/export` is run from the chat view
+- **THEN** the `[]chatMessage` slice supplied to `exportTranscript` is typically `m.messages`
+- **AND** the same role and content filters as the recorder are applied
+
 ### Requirement: /export routine prefill
 
-`/export routine` SHALL NOT write a file. `extractUserPromptsForRoutine` SHALL walk `m.messages` for non-empty user rows (preferring `raw` over `content`) and the handler SHALL dispatch `showRoutinesMsg{prefillSteps: …}`. The `showRoutinesMsg` arm in `app.go` SHALL construct the routines model, call `routinesModel.openCreateFormWithSteps(steps)` to skip the list and drop straight into the create form, and pre-populate one step per prompt. The user then fills in the name and mode and saves through the normal routines flow (see the `routines` spec). An empty session SHALL report a no-op error rather than opening an empty form.
+`/export routine` SHALL NOT write a file. `extractUserPromptsForRoutine` SHALL walk `m.messages` for non-empty user rows (preferring `raw` over `content`) and the handler SHALL dispatch `showRoutinesMsg{prefillSteps: …}`. The `showRoutinesMsg` arm in `app.go` SHALL construct the routines model and call `routinesModel.openCreateFormWithSteps(steps)`, pre-populating one step per prompt. An empty session SHALL report a no-op error rather than opening an empty form.
 
 #### Scenario: User prompts prefill the routine create form
 
 - **WHEN** `/export routine` is run on a non-empty session
 - **THEN** `extractUserPromptsForRoutine` collects non-empty user rows (preferring `raw` over `content`), the handler dispatches `showRoutinesMsg{prefillSteps: …}`, and `app.go` opens the create form via `routinesModel.openCreateFormWithSteps(steps)` with one step per prompt
+- **AND** the routines list is skipped, dropping straight into the create form
+- **AND** the user then fills in the name and mode and saves through the normal routines flow (see the `routines` spec)
 - **AND** no file is written
 
 #### Scenario: Empty session is a no-op
