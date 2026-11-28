@@ -66,13 +66,12 @@ broadened or narrowed capability, a new gateway RPC surfaced in the TUI. For the
 user to the OpenSpec flow and land the proposal *before* writing implementation code, so the delta
 is reviewed before it ships:
 
-1. `/opsx:propose <kebab-id>` (optionally `/opsx:explore` first to think it through) scaffolds
-   `openspec/changes/<id>/` with `proposal.md`, `design.md`, `tasks.md`, and delta specs under
-   `specs/<domain>/spec.md` using `## ADDED` / `## MODIFIED` / `## REMOVED` / `## RENAMED
-   Requirements`.
-2. Implement against `tasks.md` (`/opsx:apply`), keeping code, tests, and the delta in step.
-3. `/opsx:archive` (or `openspec archive <id>`) merges the delta into `openspec/specs/` and moves
-   the change to `openspec/changes/archive/`.
+1. Use the `openspec-propose` agent skill to scaffold `openspec/changes/<id>/` with
+   `proposal.md`, `design.md`, `tasks.md`, and delta specs under `specs/<domain>/spec.md`.
+2. Implement against `tasks.md` (use the `openspec-apply-change` agent skill), keeping code,
+   tests, and the delta in step.
+3. Use `openspec-archive-change` (or `openspec archive <id>`) to merge the delta into
+   `openspec/specs/` and move the change to `openspec/changes/archive/`.
 
 **Never hand-edit files under `openspec/specs/` for a material change.** That directory is the
 source of truth, and `openspec archive` is what writes it — by merging the reviewed delta. Treat
@@ -81,10 +80,12 @@ retrofitting a change afterwards forces the archive into rename/reorder reconcil
 the review the delta exists to provide — if you catch yourself having done this, revert the SOT
 edit and let `openspec archive` re-apply the delta.
 
-The `/opsx:*` slash commands and `openspec-*` skills are installed under `.claude/`. Useful CLI:
-`openspec list [--specs]`, `openspec show <item>`, `openspec validate --specs`,
+The `openspec-*` agent skills are installed under `.claude/skills/`. Useful CLI:
+`openspec list [--specs]`, `openspec show <item>`, `openspec validate --specs [--strict]`,
 `openspec archive <id>`. OpenSpec is brownfield-first: write specs for what you are changing —
-don't back-fill specs for untouched code.
+don't back-fill specs for untouched code. The pinned version lives in `.openspec-version`;
+CI validates specs with that exact version on every push, with `--strict` enforcement on
+`main`.
 
 Only a genuinely self-contained fix — a typo, a one-line behaviour tweak with its test — may
 update the spec directly (and the doc if the reasoning changed), skipping the change ceremony.
