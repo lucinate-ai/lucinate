@@ -1,17 +1,17 @@
-# chat-ux — delta for asks-phase-2
-
 ## ADDED Requirements
 
 ### Requirement: A pending ask is visible above the composer
 
 While a turn is blocked on an ask, the chat view SHALL show what is being asked — the kind, the
 question, and for an approval the command and directory — in a panel above the composer, without
-removing the transcript, the composer or a typed draft.
+removing the transcript, the composer or a typed draft. The panel SHALL name the agent that asks,
+not the backend, because any backend implementing `AskBackend` uses the same panel.
 
 #### Scenario: An approval is pending
 
 - **WHEN** an `ask` event of kind `approval` arrives
-- **THEN** the panel names the command and the working directory and lists the keys that answer it
+- **THEN** the panel names the agent, the command and the working directory and lists the keys
+  that answer it
 - **AND** the composer is still visible with whatever the user had typed
 
 #### Scenario: A clarify is pending

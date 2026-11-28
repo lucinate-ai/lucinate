@@ -206,7 +206,7 @@ type chatModel struct {
 type pendingAsk struct {
 	sessionKey  string
 	requestID   string
-	rpcID       string // raw JSON id of the server→client request (string "srq-…" or a number)
+	token       string // opaque; echoed back to the backend in the answer
 	kind        string // "approval" | "clarify"
 	question    string
 	choices     []string
@@ -1526,7 +1526,7 @@ func (m *chatModel) answerAsk(answer, label string) tea.Cmd {
 	resp := backend.AskResponse{
 		SessionKey: ask.sessionKey,
 		RequestID:  ask.requestID,
-		RPCID:      ask.rpcID,
+		Token:      ask.token,
 		Kind:       ask.kind,
 	}
 	if ask.kind == "approval" {
@@ -1542,23 +1542,34 @@ func (m *chatModel) answerAsk(answer, label string) tea.Cmd {
 // renderAskPanel draws the pending ask directly above the composer: the
 // question (and command/cwd for an approval), then its choices or the key
 // line that answers it.
+// askerName names who is asking in the ask panel: the agent the chat is
+// with, so the panel reads the same on any backend that can ask.
+func (m *chatModel) askerName() string {
+	if name := strings.TrimSpace(m.agentName); name != "" {
+		return name
+	}
+	return "The agent"
+}
+
 func (m *chatModel) renderAskPanel() string {
 	if m.ask == nil {
 		return ""
 	}
 	var lines []string
 	if m.ask.kind == "approval" {
-		what := "a command"
+		var line string
 		switch {
 		case m.ask.command != "":
-			what = "run " + m.ask.command
+			line = m.askerName() + " asks to run " + m.ask.command
+			if m.ask.cwd != "" {
+				line += " in " + m.ask.cwd
+			}
 		case m.ask.question != "":
-			what = m.ask.question
+			line = m.askerName() + " asks: " + m.ask.question
+		default:
+			line = m.askerName() + " asks to run a command"
 		}
-		if m.ask.cwd != "" {
-			what += " in " + m.ask.cwd
-		}
-		lines = append(lines, m.wrapAskLine("Hermes asks: "+what+"?"))
+		lines = append(lines, m.wrapAskLine(line))
 		if m.ask.description != "" {
 			lines = append(lines, m.wrapAskLine(m.ask.description))
 		}
@@ -1574,7 +1585,7 @@ func (m *chatModel) renderAskPanel() string {
 	} else {
 		question := m.ask.question
 		if question == "" {
-			question = "Hermes asks a question."
+			question = m.askerName() + " asks a question."
 		}
 		lines = append(lines, m.wrapAskLine(question))
 		if len(m.ask.choices) > 0 {

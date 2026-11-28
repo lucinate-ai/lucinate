@@ -378,6 +378,14 @@ func (b *Backend) handleServerRequest(cli *rpc.Client, req rpc.Request) {
 		if err := cli.RespondError(req.ID, -32601, "method not found: "+req.Method+" input is not supported by this client"); err != nil {
 			slog.Debug("respond -32601 failed", "method", req.Method, "err", err)
 		}
+		// Say so in the transcript: the turn carries on without the input,
+		// and the user should know why.
+		var p serverAskParams
+		_ = json.Unmarshal(req.Params, &p)
+		b.mu.Lock()
+		notice := b.tr.InjectSystemLine(p.SessionID, declinedInputNotice(req.Method))
+		b.mu.Unlock()
+		b.emit(notice)
 	default:
 		if err := cli.RespondError(req.ID, -32601, "method not found: "+req.Method); err != nil {
 			slog.Debug("respond -32601 failed", "method", req.Method, "err", err)
@@ -446,7 +454,7 @@ func askAgentEvent(pa *pendingAsk) protocol.Event {
 	data := map[string]any{
 		"sessionKey": pa.sessionID,
 		"requestId":  pa.requestID,
-		"rpcId":      pa.rpcID,
+		"token":      string(pa.rpcID),
 		"kind":       pa.method,
 	}
 	if pa.command != "" {
@@ -509,10 +517,17 @@ func (b *Backend) watchAskTimeout(cli *rpc.Client, pa *pendingAsk) {
 // askTimeoutNotice is the transcript line for an ask that expired
 // unanswered.
 func askTimeoutNotice(method string) string {
-	return fmt.Sprintf("Hermes's %s request timed out — %sd.", method, map[string]string{
+	return fmt.Sprintf("Hermes's %s request timed out — %s.", method, map[string]string{
 		"approval": "denied",
 		"clarify":  "skipped",
 	}[method])
+}
+
+// declinedInputNotice is the transcript line for a sudo or secret request,
+// which this client declines because it has no password or secret input.
+func declinedInputNotice(method string) string {
+	return fmt.Sprintf("Hermes asked for %s input — declined; lucinate cannot enter passwords or secrets. "+
+		"Configure the profile so the task does not need it.", method)
 }
 
 // takeAskLocked removes an ask from the pending set and reports it. It
@@ -558,11 +573,11 @@ func (b *Backend) cancelAskLocked(requestID string) {
 // rather than sent again.
 func (b *Backend) RespondAsk(ctx context.Context, resp backend.AskResponse) error {
 	b.mu.Lock()
-	pa := b.takeAskLocked(resp.RPCID, resp.RequestID)
+	pa := b.takeAskLocked(resp.Token, resp.RequestID)
 	cli := b.cli
 	b.mu.Unlock()
 	if pa == nil {
-		slog.Debug("ask answer dropped: no pending ask", "request_id", resp.RequestID, "rpc_id", resp.RPCID)
+		slog.Debug("ask answer dropped: no pending ask", "request_id", resp.RequestID, "token", resp.Token)
 		return nil
 	}
 	if cli == nil {

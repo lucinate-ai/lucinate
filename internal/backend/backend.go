@@ -341,21 +341,22 @@ type ExecBackend interface {
 	ExecResolve(ctx context.Context, id, decision string) (*protocol.ExecApprovalResolveResult, error)
 }
 
-// AskBackend exposes the gateway's questions to the client so the user can
-// answer them instead of the backend declining on their behalf.
+// AskBackend lets the user answer a question the agent asks mid-turn (an
+// approval or a clarification) instead of the backend declining it on
+// their behalf. The backend surfaces each ask as an agent event with
+// stream "ask" and receives the answer here.
 type AskBackend interface {
 	RespondAsk(ctx context.Context, resp AskResponse) error
 }
 
-// AskResponse is the user's answer to one gateway ask.
+// AskResponse is the user's answer to one ask.
 type AskResponse struct {
 	SessionKey string
 	RequestID  string
-	// RPCID is the JSON-RPC id of the server→client request the ask came
-	// from, in its raw JSON form (the gateway uses strings like
-	// "srq-1a2b3c"; our own ids are numbers). The answer is written back
-	// with this id verbatim.
-	RPCID  string
+	// Token is the ask event's "token" field, echoed back unchanged. It is
+	// opaque to the client: the backend uses it to find the pending ask
+	// (for Hermes it is the server request's JSON-RPC id).
+	Token  string
 	Kind   string // "approval" | "clarify"
 	Choice string // approval: one of the payload's offered choices
 	Answer string // clarify: the user's answer ("" is a valid skip)

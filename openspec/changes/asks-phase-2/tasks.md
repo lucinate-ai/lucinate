@@ -71,3 +71,11 @@ rewritten by this section.
 - [x] 5.5 A `request.cancel` notification for an open id closes the panel for that id.
 - [x] 5.6 Re-run the live check (4.2): a `manual` approvals profile, one destructive command,
       `y` allows it, `n` blocks it. See 4.2 for the exact screen lines.
+
+## 6. Review follow-ups
+
+- [x] 6.1 `backend.AskResponse` carries an opaque `Token` instead of the Hermes JSON-RPC id; the ask event's `rpcId` becomes `token`
+- [x] 6.2 The ask panel names the agent rather than "Hermes"
+- [x] 6.3 sudo and secret requests write a transcript notice when declined
+- [x] 6.4 The timeout notice reads "denied"/"skipped" (it printed "deniedd"/"skippedd")
+- [x] 6.5 The backend-hermes delta describes the server-request transport and removes the blanket auto-decline requirement

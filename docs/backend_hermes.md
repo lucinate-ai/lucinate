@@ -102,14 +102,16 @@ Ids are kept as **raw JSON**, not `uint64`: the gateway ids its server→client 
 strings (`"srq-1a2b3c4d5e6f"`, `tui_gateway/server_requests.py`) while our own call ids are
 numbers. A numeric-only decoder makes `json.Unmarshal` fail on the whole frame, and the
 read loop used to skip it silently — which is exactly why the panel never appeared live.
-The raw id travels unchanged into the ask event (`rpcId`) and back out in the response; a
-non-numeric, non-string id on a response is logged and ignored.
+The raw id becomes the ask event's opaque `token`, which the TUI echoes back unchanged and
+the backend uses to find the pending request; a non-numeric, non-string id on a response is
+logged and ignored. The token is deliberately not called an id: `backend.AskBackend` is a
+shared interface, and the JSON-RPC transport is a Hermes detail the TUI should not know.
 
 `approval` params carry `prompt_id` (older casts used `request_id`; both accepted,
 `prompt_id` wins), `command`, `description`, `choices` and sometimes `cwd`. The backend
-turns them into an `ask` agent event carrying `rpcId`, `requestId`, `kind`, `command`,
+turns them into an `ask` agent event carrying `token`, `requestId`, `kind`, `command`,
 `description`, `choices`; the TUI answers with the choice the user picked and the backend
-writes `{"choice": …}` for that rpc id. The gateway **forces a deny when the choice is not
+writes `{"choice": …}` for that request. The gateway **forces a deny when the choice is not
 one of the offered `choices`**, so the panel maps its keys onto the payload's vocabulary —
 `y` → `once`/`allow-once`/`approve`, `s` → `session`, `a` → `always`, `n`/`esc` → `deny` —
 and the backend replaces anything outside the list with `deny`.
@@ -119,8 +121,9 @@ This client renders a single-question panel (the first question) and answers the
 `null`: the result is `{"answers": {qid: text|null}, "outcome": "submitted"|"cancelled"}`.
 
 `sudo` and `secret` are answered **`-32601` at once** (the documented fast-fail for a
-client without that handler), so the gateway settles them instead of waiting. They need
-masked input this client does not own.
+client without that handler), so the gateway settles them instead of waiting, and a
+`System:` notice in the transcript says the input was declined and why. They need masked
+input this client does not own.
 
 A `request.cancel` notification withdraws an open ask: the backend drops its pending entry
 (no late answer) and emits an `ask` event of kind `cancel`, which closes the panel.

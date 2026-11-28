@@ -41,16 +41,15 @@ type toolEventData struct {
 type askEventData struct {
 	SessionKey string `json:"sessionKey"`
 	RequestID  string `json:"requestId"`
-	// RPCID is the request id exactly as the gateway sent it — a JSON
-	// string "srq-…" on the live gateway, a number in older captures —
-	// so it can be echoed back unchanged.
-	RPCID       json.RawMessage `json:"rpcId"`
-	Kind        string          `json:"kind"` // "approval" | "clarify" | "cancel"
-	Question    string          `json:"question"`
-	Choices     []string        `json:"choices"`
-	Command     string          `json:"command"`
-	Description string          `json:"description"`
-	Cwd         string          `json:"cwd"`
+	// Token is opaque: the backend uses it to find the pending ask, so it
+	// is echoed back unchanged in the answer.
+	Token       string   `json:"token"`
+	Kind        string   `json:"kind"` // "approval" | "clarify" | "cancel"
+	Question    string   `json:"question"`
+	Choices     []string `json:"choices"`
+	Command     string   `json:"command"`
+	Description string   `json:"description"`
+	Cwd         string   `json:"cwd"`
 }
 
 // toolResultPayload mirrors the gateway's ToolResult shape just enough to
@@ -585,15 +584,14 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
 		}
 		return nil
 	}
-	rpcID := strings.TrimSpace(string(ad.RPCID))
-	if ad.RequestID == "" && rpcID == "" {
+	if ad.RequestID == "" && ad.Token == "" {
 		return nil
 	}
-	slog.Debug("ask event", "kind", ad.Kind, "request_id", ad.RequestID, "rpc_id", rpcID, "session", ad.SessionKey)
+	slog.Debug("ask event", "kind", ad.Kind, "request_id", ad.RequestID, "token", ad.Token, "session", ad.SessionKey)
 	m.ask = &pendingAsk{
 		sessionKey:  ad.SessionKey,
 		requestID:   ad.RequestID,
-		rpcID:       rpcID,
+		token:       ad.Token,
 		kind:        ad.Kind,
 		question:    ad.Question,
 		choices:     ad.Choices,

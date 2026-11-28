@@ -662,7 +662,7 @@ func TestServerRequest_ApprovalAnswered(t *testing.T) {
 		"choices":     []string{"deny", "once", "session", "always"},
 	})
 	data := waitAskEvent(t, b)
-	if data["kind"] != "approval" || data["rpcId"] != float64(7) {
+	if data["kind"] != "approval" || data["token"] != "7" {
 		t.Fatalf("ask data = %+v", data)
 	}
 	if data["command"] != "rm -rf build" || data["description"] == "" {
@@ -674,7 +674,7 @@ func TestServerRequest_ApprovalAnswered(t *testing.T) {
 	g.assertNoResponse(t, 7, 100*time.Millisecond)
 
 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
-		SessionKey: "live1", RequestID: "p1", RPCID: rawID(7), Kind: "approval", Choice: "once",
+		SessionKey: "live1", RequestID: "p1", Token: rawID(7), Kind: "approval", Choice: "once",
 	}); err != nil {
 		t.Fatalf("RespondAsk: %v", err)
 	}
@@ -701,13 +701,13 @@ func TestServerRequest_StringIDAnsweredVerbatim(t *testing.T) {
 		"choices":   []string{"deny", "once"},
 	})
 	data := waitAskEvent(t, b)
-	if data["rpcId"] != "srq-abc123" {
-		t.Fatalf("rpcId = %v, want the string id", data["rpcId"])
+	if data["token"] != `"srq-abc123"` {
+		t.Fatalf("token = %v, want the string id in its JSON form", data["token"])
 	}
 	g.assertNoResponse(t, "srq-abc123", 100*time.Millisecond)
 
 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
-		RequestID: "p6", RPCID: rawID("srq-abc123"), Kind: "approval", Choice: "once",
+		RequestID: "p6", Token: rawID("srq-abc123"), Kind: "approval", Choice: "once",
 	}); err != nil {
 		t.Fatalf("RespondAsk: %v", err)
 	}
@@ -734,7 +734,7 @@ func TestServerRequest_ChoiceOutsideOfferedBecomesDeny(t *testing.T) {
 	})
 	waitAskEvent(t, b)
 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
-		RequestID: "p2", RPCID: rawID(8), Kind: "approval", Choice: "allow-once",
+		RequestID: "p2", Token: rawID(8), Kind: "approval", Choice: "allow-once",
 	}); err != nil {
 		t.Fatalf("RespondAsk: %v", err)
 	}
@@ -761,7 +761,7 @@ func TestServerRequest_ClarifyAnswered(t *testing.T) {
 		},
 	})
 	data := waitAskEvent(t, b)
-	if data["kind"] != "clarify" || data["rpcId"] != float64(9) {
+	if data["kind"] != "clarify" || data["token"] != "9" {
 		t.Fatalf("ask data = %+v", data)
 	}
 	if data["question"] != "Which file?" {
@@ -773,7 +773,7 @@ func TestServerRequest_ClarifyAnswered(t *testing.T) {
 	g.assertNoResponse(t, 9, 100*time.Millisecond)
 
 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
-		SessionKey: "live1", RequestID: "rpc-9", RPCID: rawID(9), Kind: "clarify", Answer: "README.md",
+		SessionKey: "live1", RequestID: "rpc-9", Token: rawID(9), Kind: "clarify", Answer: "README.md",
 	}); err != nil {
 		t.Fatalf("RespondAsk: %v", err)
 	}
@@ -797,11 +797,12 @@ func TestServerRequest_SudoFastFails(t *testing.T) {
 			b := newTestBackend(t, g, "tok")
 			connectBackend(t, b)
 
-			g.request(10, method, map[string]any{"prompt_id": "p3"})
+			g.request(10, method, map[string]any{"prompt_id": "p3", "session_id": "live1"})
 			res := g.waitResponse(10)
 			if res.Error == nil || res.Error.Code != -32601 {
 				t.Fatalf("%s response = %+v", method, res)
 			}
+			waitSystemNotice(t, b, method+" input — declined")
 			assertNoAskEvent(t, b, 100*time.Millisecond)
 		})
 	}
@@ -831,7 +832,7 @@ func TestServerRequest_TimeoutResponds(t *testing.T) {
 	}
 
 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
-		RequestID: "p4", RPCID: rawID(11), Kind: "approval", Choice: "once",
+		RequestID: "p4", Token: rawID(11), Kind: "approval", Choice: "once",
 	}); err != nil {
 		t.Fatalf("late RespondAsk should be a no-op: %v", err)
 	}
@@ -855,7 +856,7 @@ func TestServerRequest_CancelDropsPending(t *testing.T) {
 	waitAskKind(t, b, "cancel", "p5")
 
 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
-		RequestID: "p5", RPCID: rawID(12), Kind: "approval", Choice: "once",
+		RequestID: "p5", Token: rawID(12), Kind: "approval", Choice: "once",
 	}); err != nil {
 		t.Fatalf("RespondAsk: %v", err)
 	}
@@ -996,5 +997,33 @@ func TestNew_Defaults(t *testing.T) {
 	}
 	if wsURL != "ws://localhost:9119/api/ws" {
 		t.Fatalf("wsURL = %q", wsURL)
+	}
+}
+
+// waitSystemNotice waits for a chat delta carrying a System: notice that
+// contains want.
+func waitSystemNotice(t *testing.T, b *Backend, want string) {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-b.Events():
+			raw, _ := json.Marshal(ev.Payload)
+			if strings.Contains(string(raw), "System: ") && strings.Contains(string(raw), want) {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for a notice containing %q", want)
+		}
+	}
+}
+
+// The timeout notice names the outcome once: "denied", not "deniedd".
+func TestAskTimeoutNotice_NamesTheOutcome(t *testing.T) {
+	if got := askTimeoutNotice("approval"); !strings.HasSuffix(got, "— denied.") {
+		t.Errorf("approval notice = %q", got)
+	}
+	if got := askTimeoutNotice("clarify"); !strings.HasSuffix(got, "— skipped.") {
+		t.Errorf("clarify notice = %q", got)
 	}
 }

@@ -28,7 +28,7 @@ func (a *askRecordingBackend) RespondAsk(_ context.Context, resp backend.AskResp
 
 func newAskTestModel(t *testing.T, b backend.Backend) chatModel {
 	t.Helper()
-	m := newChatModel(b, "live1", "hermes", "Hermes", "", config.DefaultPreferences(), false, "", "", false)
+	m := newChatModel(b, "live1", "librarian", "librarian", "", config.DefaultPreferences(), false, "", "", false)
 	m.width = 80
 	m.height = 24
 	return m
@@ -66,7 +66,7 @@ func approvalData(withAlways bool) map[string]any {
 	data := map[string]any{
 		"sessionKey": "live1",
 		"requestId":  "req1",
-		"rpcId":      7,
+		"token":      "7",
 		"kind":       "approval",
 		"command":    "rm -rf build",
 		"cwd":        "/tmp/project",
@@ -113,8 +113,8 @@ func TestAskApproval_YesAllowsOnce(t *testing.T) {
 	if got.Kind != "approval" || got.Choice != "allow-once" || got.RequestID != "req1" || got.SessionKey != "live1" {
 		t.Fatalf("response = %+v", got)
 	}
-	if got.RPCID != "7" {
-		t.Fatalf("RPCID = %q, want the ask's raw JSON-RPC id", got.RPCID)
+	if got.Token != "7" {
+		t.Fatalf("Token = %q, want the ask event's token echoed back", got.Token)
 	}
 	if line := lastSystemLine(m); line != "answered: allow once" {
 		t.Fatalf("transcript line = %q", line)
@@ -152,13 +152,13 @@ func TestAskApproval_NoAndEscDeny(t *testing.T) {
 	}
 }
 
-// The gateway ids its requests with strings; the panel must carry that raw
-// id (quoted JSON) back to the backend unchanged.
-func TestAsk_StringRPCIDPropagates(t *testing.T) {
+// The token is opaque to the TUI: whatever the backend put in the event
+// goes back unchanged, quotes included.
+func TestAsk_TokenEchoedUnchanged(t *testing.T) {
 	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
 	m := newAskTestModel(t, fb)
 	data := approvalData(true)
-	data["rpcId"] = "srq-abc123"
+	data["token"] = `"srq-abc123"`
 	m = feedAsk(t, m, data)
 
 	_, cmd := pressKey(m, 'y', "y")
@@ -166,7 +166,7 @@ func TestAsk_StringRPCIDPropagates(t *testing.T) {
 		t.Fatal("no respond command")
 	}
 	_ = cmd()
-	if len(fb.responses) != 1 || fb.responses[0].RPCID != `"srq-abc123"` {
+	if len(fb.responses) != 1 || fb.responses[0].Token != `"srq-abc123"` {
 		t.Fatalf("responses = %+v", fb.responses)
 	}
 }
@@ -394,5 +394,27 @@ func TestAsk_BackendWithoutCapability(t *testing.T) {
 	}
 	if line := lastSystemLine(m); !strings.Contains(line, "cannot answer") {
 		t.Fatalf("expected a capability notice, got %q", line)
+	}
+}
+
+// The panel names the agent that asks, not a backend: the same chat view
+// serves every backend that implements AskBackend.
+func TestAskPanel_NamesTheAgentNotTheBackend(t *testing.T) {
+	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
+	m := newAskTestModel(t, fb)
+	m = feedAsk(t, m, approvalData(false))
+
+	panel := m.renderAskPanel()
+	if !strings.Contains(panel, "librarian asks to run rm -rf build in /tmp/project") {
+		t.Fatalf("panel = %q, want the agent named with the command and directory", panel)
+	}
+	if strings.Contains(panel, "Hermes") {
+		t.Fatalf("panel = %q, must not name a backend", panel)
+	}
+
+	m.ask = nil
+	m = feedAsk(t, m, clarifyData(nil))
+	if panel := m.renderAskPanel(); !strings.Contains(panel, "Which file should I edit?") {
+		t.Fatalf("clarify panel = %q, want the question", panel)
 	}
 }
