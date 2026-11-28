@@ -6,7 +6,13 @@ Routines are ordered prompt sequences stored on disk and replayed against the ac
 ## Requirements
 ### Requirement: STEPS.md file format
 
-Each routine SHALL be stored as a single `STEPS.md` file in plain markdown. Optional YAML frontmatter delimited by `---` lines carries routine metadata; the body is split into steps on lines containing exactly `---`. The recognised frontmatter fields are `name` (informational), `mode` (`auto` | `manual`; default `manual`), and `log` (absolute or relative-to-cwd path; omit to disable logging). A representative file:
+Each routine SHALL be stored as a single `STEPS.md` file in plain markdown, with optional YAML frontmatter delimited by `---` lines and a body split into steps on lines containing exactly `---`. The recognised frontmatter fields are `name` (informational), `mode` (`auto` | `manual`; default `manual`), and `log` (absolute or relative-to-cwd path; omit to disable logging). The parser (`internal/routines/parse.go`) SHALL apply the rules pinned by the scenarios below.
+
+#### Scenario: Representative file
+
+- **GIVEN** a `STEPS.md` with frontmatter and three steps
+- **WHEN** it is parsed
+- **THEN** it yields mode `auto`, log `./demo.log`, and three steps
 
 ```markdown
 ---
@@ -26,21 +32,17 @@ if the sum is greater than 10 say /routine:stop, otherwise /routine:continue
 say "the sum is less than or equal to 10"
 ```
 
-The parser (`internal/routines/parse.go`) SHALL apply these rules:
-
-- If the first non-blank line is `---`, consume YAML frontmatter until the next `---` line. Anything else is treated as body with no frontmatter.
-- The body is split on lines whose `strings.TrimRight(line, " \t\r")` equals `---`.
-- Each chunk is `strings.TrimSpace`'d. Empty chunks are dropped, so consecutive `---` lines collapse harmlessly.
-- The on-disk directory name is the routine's identity (`Routine.Name`); `frontmatter.name` is informational.
-
-`Format(r Routine)` is the round-trip: frontmatter is emitted only when at least one field is non-empty, and steps are joined with `\n---\n\n`. `TestFormatRoundTrip` pins the parse→format→parse invariant.
-
 #### Scenario: File with frontmatter and multiple steps parses to steps
 
 - **GIVEN** a `STEPS.md` whose first non-blank line is `---`
 - **WHEN** the parser reads it
-- **THEN** it consumes YAML frontmatter until the next `---`, then splits the remaining body into steps on lines equal to `---` after trailing whitespace is trimmed
-- **AND** trims each chunk and drops empty chunks so consecutive `---` lines collapse harmlessly
+- **THEN** it consumes YAML frontmatter until the next `---`, then splits the remaining body into steps on lines whose `strings.TrimRight(line, " \t\r")` equals `---`
+- **AND** `strings.TrimSpace`s each chunk and drops empty chunks so consecutive `---` lines collapse harmlessly
+
+#### Scenario: Directory name is the identity
+
+- **WHEN** a routine is loaded
+- **THEN** its on-disk directory name is its identity (`Routine.Name`) and `frontmatter.name` is informational only
 
 #### Scenario: File with no frontmatter
 
@@ -62,15 +64,18 @@ The parser (`internal/routines/parse.go`) SHALL apply these rules:
 
 ### Requirement: Disk layout and storage operations
 
-Routines SHALL be stored on disk under the data directory resolved through `config.DataDir()`, one directory per routine named by the routine's identity, each containing a single `STEPS.md`:
+Routines SHALL be stored on disk under the data directory resolved through `config.DataDir()`, one directory per routine named by the routine's identity, each containing a single `STEPS.md`. `internal/routines/store.go` SHALL expose `Dir()`, `List()`, `Load(name)`, `Save(r)`, and `Delete(name)` with the behaviour pinned by the scenarios below.
+
+#### Scenario: Layout and operations
+
+- **WHEN** routines are stored under the default data directory
+- **THEN** the layout and store operations are as follows
 
 ```
 ~/.lucinate/routines/
   <name>/
     STEPS.md
 ```
-
-`internal/routines/store.go` SHALL expose these operations:
 
 | Function | Behaviour |
 |---|---|
@@ -98,10 +103,7 @@ Routines SHALL be stored on disk under the data directory resolved through `conf
 
 ### Requirement: Name validation predicates
 
-Two name predicates SHALL live in `internal/routines/`:
-
-- `validName` (path safety) rejects empty, `.`, `..`, leading-dot, and any name containing `/`, `\`, or NUL. `Load` and `Delete` use this predicate so existing on-disk directories — including any non-kebab names left over from earlier versions — keep working.
-- `IsValidKebab` (form rule) tightens to lowercase ASCII letters, digits, and hyphens; no leading or trailing hyphen, no consecutive hyphens. `Save` enforces it, so any new save or rename lands on disk with a typeable, lowercase identifier. The companion `ToKebab(s string) string` produces a best-effort kebab version of arbitrary input — used by the form's submit error to suggest a fix when the user typed `My Routine!` or similar.
+Two name predicates SHALL live in `internal/routines/`: `validName` (path safety), used by `Load` and `Delete`, and `IsValidKebab` (form rule), enforced by `Save`. A companion `ToKebab(s string) string` produces a best-effort kebab version of arbitrary input for the form's submit error.
 
 #### Scenario: Path-unsafe names rejected on load and delete
 
@@ -115,6 +117,8 @@ Two name predicates SHALL live in `internal/routines/`:
 - **THEN** `IsValidKebab` requires lowercase ASCII letters, digits, and hyphens with no leading or trailing hyphen and no consecutive hyphens
 - **AND** existing non-kebab on-disk directories still load and delete because those paths use `validName`, not `IsValidKebab`
 
+> **Detail:** `Load` and `Delete` use the looser `validName` so existing on-disk directories — including non-kebab names left over from earlier versions — keep working, while `Save` guarantees any new save or rename lands on disk with a typeable, lowercase identifier.
+
 #### Scenario: Kebab suggestion for invalid form input
 
 - **GIVEN** the user typed a name such as `My Routine!`
@@ -123,7 +127,12 @@ Two name predicates SHALL live in `internal/routines/`:
 
 ### Requirement: Routine controller state and lifecycle
 
-The active routine SHALL live on `chatModel.activeRoutine` (`internal/tui/routines_chat.go`), holding the routine, its mode, the count of dispatched steps, the paused flag, and an optional logger:
+The active routine SHALL live on `chatModel.activeRoutine` (`internal/tui/routines_chat.go`), holding the routine, mode, dispatched-step count, paused flag, and optional logger. Its lifecycle entry points on `*chatModel` SHALL be those tabled below. Step indexing SHALL be strictly monotonic: only `sendNextRoutineStep` increments `ar.sent`, once per call. Auto-advance SHALL be gated solely on `ar.sent < len(Steps)` and the directive/pause flags.
+
+#### Scenario: Controller state and entry points
+
+- **WHEN** a routine is active
+- **THEN** the controller state and the lifecycle entry points on `*chatModel` are as follows
 
 ```go
 type activeRoutine struct {
@@ -135,8 +144,6 @@ type activeRoutine struct {
 }
 ```
 
-The lifecycle entry points on `*chatModel` SHALL be:
-
 | Method | Purpose |
 |---|---|
 | `startRoutine(name)` | Load + parse from disk, open the log if configured, append the "Routine started" notification, return the `tea.Cmd` for step 0's send |
@@ -145,8 +152,6 @@ The lifecycle entry points on `*chatModel` SHALL be:
 | `applyDirectives(reply)` | Scans the assistant reply for `/routine:` directives and applies them in order |
 | `endRoutine(reason)` | Closes the logger, clears `activeRoutine`, posts a "Routine X <reason>" notification |
 | `cycleRoutineMode()` | Bound to `Shift+Tab` (mirrors Claude Code's mode-cycle gesture) — flips between auto and manual; entering auto unsets `paused`. Yields to slash-menu cycling when the completion menu is active. |
-
-Step indexing SHALL be strictly monotonic: only `sendNextRoutineStep` increments `ar.sent`, and it does so once per call. Auto-advance SHALL be gated solely on `ar.sent < len(Steps)` and the directive/pause flags — there is no path that decrements or skips.
 
 #### Scenario: Starting a routine dispatches step 0
 
@@ -178,7 +183,13 @@ Step indexing SHALL be strictly monotonic: only `sendNextRoutineStep` increments
 
 ### Requirement: Auto-advance hook ordering in the final event
 
-Auto-advance SHALL live in the `final` case of `handleEvent` (`internal/tui/events.go`) and SHALL run in this order:
+Auto-advance SHALL live in the `final` case of `handleEvent` (`internal/tui/events.go`) and SHALL run in the order pinned below: finalise, `bumpGen()`, log and `applyDirectives`, refresh, drain the queue, then `maybeAdvanceRoutine()`. The refresh SHALL be unconditional on every `final`. The `error` and `aborted` cases SHALL also `bumpGen()` and SHALL set `paused = true` instead of advancing; the user MAY then press Enter (empty input) to retry the next step or Esc to end the routine.
+
+#### Scenario: Final-event ordering
+
+- **GIVEN** a routine is active
+- **WHEN** a `final` event is handled
+- **THEN** the steps run in this order:
 
 1. Mark the streaming assistant message as finalised (existing behaviour).
 2. Capture the merge boundary via `bumpGen()` — the just-finalised turn is now on the history-side of any refresh issued from here on; subsequent appends get the new gen and survive the merge.
@@ -187,9 +198,7 @@ Auto-advance SHALL live in the `final` case of `handleEvent` (`internal/tui/even
 5. Drain `m.pendingMessages` via `drainQueueSkipRefresh` — user-typed queue jumps ahead of the routine. The `SkipRefresh` variant is used because we already queued the resync above; `drainQueue`'s built-in empty-queue refresh would otherwise duplicate it.
 6. If the queue was empty and `m.sending` is now false, call `maybeAdvanceRoutine()`. If it returns a cmd, append it to the batch (sending the next step).
 
-The unconditional refresh SHALL be the heart of the resync architecture. Pre-Layer-3, the refresh was deferred to "queue empty AND no routine to advance", which meant a 10-step auto-mode routine accumulated drift across all 10 steps before the first server-canonical reconciliation; with drift large enough, stale-event filtering became the only line of defence against spurious step submission. Now every `final` reconciles, every step.
-
-The `error` and `aborted` cases SHALL also `bumpGen()` so the boundary stays monotonic, and SHALL set `paused = true` instead of advancing — so a transient gateway error doesn't loop the next step. The user MAY press Enter (empty input) to retry the next step or Esc to end the routine. These cases do not currently issue their own refresh; the next successful turn's refresh covers the canonical reconciliation.
+> **Detail:** The unconditional refresh is the heart of the resync architecture. Pre-Layer-3, the refresh was deferred to "queue empty AND no routine to advance", which meant a 10-step auto-mode routine accumulated drift across all 10 steps before the first server-canonical reconciliation; with drift large enough, stale-event filtering became the only line of defence against spurious step submission. Now every `final` reconciles, every step.
 
 #### Scenario: Directives are honoured before auto-advance
 
@@ -214,12 +223,17 @@ The `error` and `aborted` cases SHALL also `bumpGen()` so the boundary stays mon
 - **WHEN** it is handled
 - **THEN** `bumpGen()` keeps the boundary monotonic, `paused` is set to true, and the next step is not looped
 - **AND** the user can press Enter to retry the next step or Esc to end the routine
+- **AND** no refresh is issued for the error itself; the next successful turn's refresh covers the canonical reconciliation
 
 ### Requirement: Stale-event filtering by finalised run
 
-The OpenClaw gateway has been observed emitting a duplicate `delta` event with the full content right after the matching `final`, on the same `runID`. Without filtering, that delta lands on the next routine step's freshly-appended placeholder, flipping `awaitingDelta` and letting a subsequent empty-content `final` falsely finalise an empty turn — which spuriously auto-advances the routine.
+The system SHALL keep `chatModel.finalisedRuns`, a bounded LRU set (cap `finalisedRunsCap = 32`) of run IDs already finalised, and the top of the chat-event branch in `handleEvent` SHALL drop any event whose `RunID` is a member. The set SHALL be added to inside the `final`, `error`, and `aborted` paths only when the corresponding state mutation actually happened (gated on the same `finalised` flag). FIFO eviction SHALL keep a long-lived chat from growing the filter unboundedly.
 
-The system SHALL keep `chatModel.finalisedRuns`, a bounded LRU set (cap `finalisedRunsCap = 32`) of run IDs already finalised. The top of the chat-event branch in `handleEvent` SHALL drop any event whose `RunID` is a member:
+#### Scenario: Duplicate delta after final is dropped
+
+- **GIVEN** a `delta` event arrives on a `runID` already in `finalisedRuns`
+- **WHEN** the chat-event branch of `handleEvent` runs
+- **THEN** the event is dropped (a debug line is logged) so it cannot flip `awaitingDelta` on the next step's placeholder
 
 ```go
 if m.finalisedRuns.contains(chatEv.RunID) {
@@ -227,16 +241,6 @@ if m.finalisedRuns.contains(chatEv.RunID) {
     return nil
 }
 ```
-
-The set SHALL be added to inside the `final`, `error`, and `aborted` paths, but only when the corresponding state mutation actually happened (gated on the same `finalised` flag). FIFO eviction SHALL keep a long-lived chat from growing the filter unboundedly.
-
-The set's depth matters: a single-deep filter is enough for the immediate duplicate-after-final case, but back-to-back routine steps open a wider window. A stale event for run N-2 can arrive while run N is streaming; with only the most-recent run remembered, that earlier id slips past and corrupts the live placeholder. `TestHandleEvent_StaleDeltaAfterFinalIgnored` pins the duplicate case; `TestHandleEvent_StaleDeltaFromOlderRunIgnored` pins the back-to-back race; `TestFinalisedRunSet_EvictsOldestPastCap` pins the FIFO bound.
-
-#### Scenario: Duplicate delta after final is dropped
-
-- **GIVEN** a `delta` event arrives on a `runID` already in `finalisedRuns`
-- **WHEN** the chat-event branch of `handleEvent` runs
-- **THEN** the event is dropped (a debug line is logged) so it cannot flip `awaitingDelta` on the next step's placeholder
 
 #### Scenario: Stale event from an older run is dropped
 
@@ -249,9 +253,16 @@ The set's depth matters: a single-deep filter is enough for the immediate duplic
 - **WHEN** more than `finalisedRunsCap = 32` runs have been finalised
 - **THEN** FIFO eviction drops the oldest ids so the set never grows unboundedly
 
+> **Detail:** The OpenClaw gateway has been observed emitting a duplicate `delta` with the full content right after the matching `final`, on the same `runID`. Unfiltered, it lands on the next routine step's freshly-appended placeholder, flipping `awaitingDelta` and letting a subsequent empty-content `final` falsely finalise an empty turn — spuriously auto-advancing the routine. Depth matters: a single-deep filter covers the immediate duplicate, but back-to-back steps let a stale event for run N-2 arrive while run N streams. `TestHandleEvent_StaleDeltaAfterFinalIgnored`, `TestHandleEvent_StaleDeltaFromOlderRunIgnored`, and `TestFinalisedRunSet_EvictsOldestPastCap` pin the duplicate case, the back-to-back race, and the FIFO bound.
+
 ### Requirement: Assistant directives
 
-The assistant SHALL be able to steer the routine by emitting one of these directives on its own line (leading whitespace allowed):
+The assistant SHALL be able to steer the routine by emitting `/routine:stop`, `/routine:pause`, `/routine:continue`, `/routine:mode auto`, or `/routine:mode manual` on its own line (leading whitespace allowed). Matching (`internal/routines/directives.go`) SHALL be anchored and per-line; inline mentions SHALL NOT match. Directives SHALL be kept verbatim in the rendered transcript. User-typed `/routine:*` lines in the chat input SHALL NOT be parsed; only assistant replies are scanned.
+
+#### Scenario: Directive effects and pattern
+
+- **WHEN** an own-line directive is matched
+- **THEN** it has the effect below, and matching uses the pattern shown
 
 | Directive | Effect |
 |---|---|
@@ -261,13 +272,9 @@ The assistant SHALL be able to steer the routine by emitting one of these direct
 | `/routine:mode auto` | Switch to auto mode; unsets `paused` |
 | `/routine:mode manual` | Switch to manual mode |
 
-Matching (`internal/routines/directives.go`) SHALL use the anchored, per-line pattern:
-
 ```go
 ^\s*/routine:(stop|pause|continue|mode\s+(auto|manual))\s*$
 ```
-
-Because it is anchored with `^...$` and applied per line, inline mentions (`as in /routine:stop`, backtick-wrapped tokens) SHALL deliberately not match. Directives SHALL be kept verbatim in the rendered transcript — `applyDirectives` does not rewrite the assistant message. User-typed `/routine:*` lines in the chat input SHALL NOT be parsed; only assistant replies are scanned.
 
 #### Scenario: Own-line directive is applied
 
@@ -277,9 +284,10 @@ Because it is anchored with `^...$` and applied per line, inline mentions (`as i
 
 #### Scenario: Inline mention does not match
 
-- **GIVEN** an assistant reply mentioning `/routine:stop` inline or inside backticks
+- **GIVEN** an assistant reply mentioning `/routine:stop` inline (`as in /routine:stop`) or inside backticks
 - **WHEN** `applyDirectives` scans it
-- **THEN** it deliberately does not match, and the directive text stays verbatim in the transcript
+- **THEN** it deliberately does not match, because the pattern is anchored with `^...$` and applied per line
+- **AND** directive text stays verbatim in the transcript — `applyDirectives` does not rewrite the assistant message
 
 #### Scenario: User-typed directives are ignored
 
@@ -295,7 +303,15 @@ Because it is anchored with `^...$` and applied per line, inline mentions (`as i
 
 ### Requirement: Routine logging
 
-When the frontmatter sets `log: <path>`, `routines.Logger` SHALL open the file (`O_APPEND | O_CREATE | O_WRONLY`, mode `0o600`) at routine start and close it on `endRoutine`. Relative paths SHALL resolve against the lucinate working directory at start time, captured via `os.Getwd()`. The log format SHALL be:
+When the frontmatter sets `log: <path>`, `routines.Logger` SHALL open the file (`O_APPEND | O_CREATE | O_WRONLY`, mode `0o600`) at routine start and close it on `endRoutine`. Relative paths SHALL resolve against the `os.Getwd()` directory at start time. The log format SHALL be as shown below. Only the first line of a multi-line message SHALL get the `[ts] role:` prefix. The logger SHALL be best-effort, silently swallowing write errors. `Open` SHALL return `nil, nil` for an empty path.
+
+#### Scenario: Log opened at start and closed at end
+
+- **GIVEN** frontmatter with `log: ./demo.log`
+- **WHEN** the routine starts and later ends
+- **THEN** the file is opened at start with `O_APPEND | O_CREATE | O_WRONLY` mode `0o600`, a run header is written, and the file is closed on `endRoutine`
+- **AND** a relative path resolves against the working directory captured via `os.Getwd()` at start time
+- **AND** the log has this format:
 
 ```
 --- routine: demo started 2026-05-09T22:30:00Z ---
@@ -304,24 +320,15 @@ When the frontmatter sets `log: <path>`, `routines.Logger` SHALL open the file (
 <reply line 2 — no per-line prefix>
 ```
 
-Only the first line of a multi-line message SHALL get the `[ts] role:` prefix; subsequent lines are written verbatim so log diffs read like the chat. The logger SHALL be best-effort — write errors are silently swallowed so a logging hiccup never breaks the running routine. `Open` SHALL return `nil, nil` for an empty path so callers can invoke it unconditionally.
-
-#### Scenario: Log opened at start and closed at end
-
-- **GIVEN** frontmatter with `log: ./demo.log`
-- **WHEN** the routine starts and later ends
-- **THEN** the file is opened at start with `O_APPEND | O_CREATE | O_WRONLY` mode `0o600`, a run header is written, and the file is closed on `endRoutine`
-- **AND** a relative path resolves against the working directory captured via `os.Getwd()` at start time
-
 #### Scenario: Only the first line of a message is prefixed
 
 - **WHEN** a multi-line user or assistant message is logged
-- **THEN** only the first line gets the `[ts] role:` prefix and subsequent lines are written verbatim
+- **THEN** only the first line gets the `[ts] role:` prefix and subsequent lines are written verbatim so log diffs read like the chat
 
 #### Scenario: Logging never breaks the routine
 
 - **WHEN** a log write fails
-- **THEN** the error is silently swallowed and the routine continues
+- **THEN** the error is silently swallowed and the routine continues, so a logging hiccup never breaks the running routine
 
 #### Scenario: Empty log path is a no-op
 
@@ -331,7 +338,12 @@ Only the first line of a multi-line message SHALL get the `[ts] role:` prefix; s
 
 ### Requirement: Manager view substates
 
-`/routines` SHALL open `routinesModel` (`internal/tui/routines.go`), modelled on the cron browser, with four substates:
+`/routines` SHALL open `routinesModel` (`internal/tui/routines.go`), modelled on the cron browser, with four substates: `routinesSubList`, `routinesSubDetail`, `routinesSubForm`, and `routinesSubConfirmDelete`. Key bindings SHALL follow the project-wide conventions. The list view SHALL expose `n` (new) and `d` (duplicate, gated on a non-empty list); the detail view SHALL expose `e` (edit) and `x` (delete).
+
+#### Scenario: Substate purposes
+
+- **WHEN** the manager view is open
+- **THEN** each substate serves the purpose below
 
 | Substate | Purpose |
 |---|---|
@@ -339,8 +351,6 @@ Only the first line of a multi-line message SHALL get the `[ts] role:` prefix; s
 | `routinesSubDetail` | Read-only view of a single routine — frontmatter, file path, every step rendered in order |
 | `routinesSubForm` | Create / edit / duplicate form |
 | `routinesSubConfirmDelete` | y/n prompt before `routines.Delete` fires |
-
-Key bindings SHALL follow the project-wide conventions (captured in project config). The list view SHALL expose `n` (new) and `d` (duplicate, gated on a non-empty list); the detail view SHALL expose `e` (edit) and `x` (delete) — `x` rather than `d` so duplicate and delete stay distinct in the user's vocabulary, matching the cron browser.
 
 #### Scenario: Manager opens on the list
 
@@ -352,11 +362,18 @@ Key bindings SHALL follow the project-wide conventions (captured in project conf
 - **GIVEN** the manager view
 - **WHEN** the user is on the list with a non-empty list
 - **THEN** `n` creates a new routine and `d` duplicates the highlighted one
-- **AND** on the detail view `e` edits and `x` (not `d`) deletes, keeping duplicate and delete distinct
+- **AND** on the detail view `e` edits and `x` (not `d`) deletes, keeping duplicate and delete distinct in the user's vocabulary, matching the cron browser
+- **AND** all bindings follow the project-wide conventions captured in project config
 
 ### Requirement: Form editing and step manipulation
 
-The form SHALL have three textinputs (name, mode, log) plus a slice of `textarea.Model` for the steps — one per step. The focus index SHALL be a single int: `0..2` are the header fields, `3+i` is step `i`. Key bindings inside the form SHALL be:
+The form SHALL have three textinputs (name, mode, log) plus one `textarea.Model` per step. The focus index SHALL be a single int: `0..2` are the header fields, `3+i` is step `i`. Key bindings inside the form SHALL be as tabled below. `insertStep(idx, value)` SHALL use an overlap-safe `copy` (`memmove`) so shift-right insertion never duplicates content. `deleteStep(idx)` SHALL re-insert a blank textarea when the slice would otherwise empty out.
+
+#### Scenario: Form key bindings
+
+- **GIVEN** the form is focused
+- **WHEN** the user presses a key below
+- **THEN** the listed action runs
 
 | Key | Action |
 |---|---|
@@ -367,8 +384,6 @@ The form SHALL have three textinputs (name, mode, log) plus a slice of `textarea
 | Alt+Delete (or Alt+Backspace) | Remove the focused step (y/n confirm) |
 | Esc | Cancel without saving |
 | Alt+Enter | Newline within a step textarea |
-
-`insertStep(idx, value)` SHALL use an overlap-safe `copy` (`memmove`) so shift-right insertion never duplicates content. `deleteStep(idx)` SHALL re-insert a blank textarea when the slice would otherwise empty out, so the form always has at least one step to type into.
 
 #### Scenario: Save has a fallback binding
 
@@ -387,12 +402,7 @@ The form SHALL have three textinputs (name, mode, log) plus a slice of `textarea
 
 ### Requirement: Duplicate routine flow
 
-Pressing `d` on the list view SHALL open the form pre-populated from the highlighted routine, in create mode — `editingID` stays empty so submission goes through the plain `routines.Save` path with no rename, no overwrite, no delete-of-original. The cloned name SHALL be built by `duplicateRoutineName(name, existing)`:
-
-- `"" → ""` (passes through so the form-level "name is required" check fires).
-- Otherwise: `"Copy of " + name`, walking `(2)`, `(3)`, … to find the first slot that doesn't collide with an existing routine. Routines are name-keyed (the directory under `~/.lucinate/routines/<name>/` is the identity), so collision avoidance is required — unlike cron jobs which have a separate ID.
-
-`Frontmatter.Name` SHALL be set to the duplicated name so the `STEPS.md` metadata stays in sync with the directory identity. `Frontmatter.Log` SHALL be copied verbatim — if it's a relative path the user can change it in the form before saving so the duplicate doesn't share the original's log file.
+Pressing `d` on the list view SHALL open the form pre-populated from the highlighted routine, in create mode (`editingID` empty). The cloned name SHALL be built by `duplicateRoutineName(name, existing)`: empty passes through unchanged; otherwise `"Copy of " + name` with a collision-avoiding suffix. `Frontmatter.Name` SHALL be set to the duplicated name so `STEPS.md` stays in sync with the directory identity. `Frontmatter.Log` SHALL be copied verbatim.
 
 #### Scenario: Duplicate opens in create mode
 
@@ -404,7 +414,15 @@ Pressing `d` on the list view SHALL open the form pre-populated from the highlig
 
 - **GIVEN** an existing routine named `demo`
 - **WHEN** `duplicateRoutineName` builds the clone name
-- **THEN** it yields `Copy of demo`, walking `(2)`, `(3)`, … to find the first non-colliding slot, because routines are name-keyed by directory
+- **THEN** it yields `Copy of demo`, walking `(2)`, `(3)`, … to find the first non-colliding slot
+
+> **Detail:** Routines are name-keyed (the directory under `~/.lucinate/routines/<name>/` is the identity), so collision avoidance is required — unlike cron jobs, which have a separate ID.
+
+#### Scenario: Empty name passes through
+
+- **GIVEN** a routine with an empty name
+- **WHEN** `duplicateRoutineName` builds the clone name
+- **THEN** it returns `""` so the form-level "name is required" check fires
 
 #### Scenario: Frontmatter stays in sync
 
@@ -413,9 +431,7 @@ Pressing `d` on the list view SHALL open the form pre-populated from the highlig
 
 ### Requirement: Form scrolling and step sizing
 
-The form's middle section (header inputs + step textareas) SHALL render inside a scrollable `viewport.Model`; the title and the footer (error line + help line) SHALL stay pinned. `viewForm` SHALL record the line index where each focusable field starts as it builds the body content (`fieldLineStarts`), and `ensureFocusVisible` SHALL adjust the viewport's `YOffset` so the focused field is fully on-screen — scrolling down when the user tabs past the bottom of the visible window, scrolling up when they shift-tab back. Without this, a routine with many steps used to push the help line off the terminal entirely.
-
-Step textareas SHALL be sized at a fixed 4 lines each rather than auto-fitting the available height: the previous "divide remaining space across all steps" heuristic squeezed every textarea down to a 1-line stub once step count grew, and the user couldn't see the content of any step. The viewport handles overflow now, so a fixed per-step size is friendlier to type into.
+The form's middle section (header inputs + step textareas) SHALL render inside a scrollable `viewport.Model`; the title and footer (error line + help line) SHALL stay pinned. `viewForm` SHALL record each focusable field's starting line (`fieldLineStarts`), and `ensureFocusVisible` SHALL adjust the viewport's `YOffset` so the focused field is fully on-screen. Step textareas SHALL be a fixed 4 lines each rather than auto-fitting the available height.
 
 #### Scenario: Focused field stays visible while scrolling
 
@@ -423,10 +439,14 @@ Step textareas SHALL be sized at a fixed 4 lines each rather than auto-fitting t
 - **WHEN** the user tabs past the bottom or shift-tabs back above the visible window
 - **THEN** `ensureFocusVisible` adjusts the viewport's `YOffset` so the focused field is fully on-screen while the title and footer stay pinned
 
+> **Detail:** Without this, a routine with many steps used to push the help line off the terminal entirely.
+
 #### Scenario: Fixed step height
 
 - **WHEN** the form renders step textareas
 - **THEN** each is a fixed 4 lines with viewport overflow, rather than divided down to 1-line stubs as step count grows
+
+> **Detail:** The previous "divide remaining space across all steps" heuristic squeezed every textarea down to a 1-line stub once step count grew, so the user couldn't see the content of any step. The viewport handles overflow now, so a fixed per-step size is friendlier to type into.
 
 ### Requirement: Form submission and change notification
 
@@ -450,22 +470,7 @@ Submission SHALL iterate `form.steps` in order, dropping blank ones, and go thro
 
 ### Requirement: Slash commands and navigation gating
 
-The system SHALL register two entries in `slashCommands`:
-
-| Command | Behaviour |
-|---|---|
-| `/routine <name>` | Activate the named routine. Bare `/routine` is an error pointing at `/routines`. Tab completion uses `m.routineNames` populated by `loadRoutineNames()` at chat init and after any manager-view CRUD. |
-| `/routines` | Open the manager via `showRoutinesMsg{}` |
-
-Only one routine SHALL run at a time per session. Both commands SHALL route through `gateNavigation()` (`routines_chat.go`) when a routine is already active, showing:
-
-```
-Starting routine "other" will cancel the active routine "demo". Continue? (y/n)
-```
-
-The same gate SHALL cover the navigations that strand or replace the chat model — `/agents`, `/agent <name>`, `/sessions`, `/crons`, `/crons all`, `/connections` — for the same reason: the active routine controller can't survive a chat-view reset, and silently dropping it would leak the open log file. On `y`, the gate SHALL cancel any in-flight turn (`cancelTurn`) and end the routine (`endRoutine`) before dispatching the navigation. On `n` or Esc the prompt SHALL clear and the routine SHALL continue. `startRoutine` itself still has a defensive `if m.activeRoutine != nil` guard, but in normal flow the gate runs first.
-
-The prompt SHALL render as a band pinned directly above the input, not as a top-of-screen notification. The same gate SHALL also guard **queued messages** and can therefore fire with no routine active — the chat-replacing navigations (`/agents`, `/agent`, `/agent <name>`, `/connections`) would otherwise drop the send queue silently. See the `commands` spec (navigation gate) for that dimension.
+`slashCommands` SHALL register `/routine <name>` (activate) and `/routines` (open the manager via `showRoutinesMsg{}`). One routine SHALL run at a time per session. Both commands, and chat-stranding navigations, SHALL route through `gateNavigation()` (`routines_chat.go`) when a routine is active. On `y` the gate SHALL `cancelTurn` and `endRoutine` before navigating; on `n`/Esc the prompt SHALL clear and the routine SHALL continue. The prompt SHALL render as a band above the input.
 
 #### Scenario: Bare /routine is an error
 
@@ -475,15 +480,36 @@ The prompt SHALL render as a band pinned directly above the input, not as a top-
 #### Scenario: Starting a second routine prompts to cancel the first
 
 - **GIVEN** routine `demo` is active
-- **WHEN** the user runs `/routine other` (or a stranding navigation such as `/agents`, `/agent <name>`, `/sessions`, `/crons`, `/crons all`, `/connections`)
+- **WHEN** the user runs `/routine other` or `/routines`, or a navigation that strands or replaces the chat model (`/agents`, `/agent <name>`, `/sessions`, `/crons`, `/crons all`, `/connections`)
 - **THEN** `gateNavigation()` shows the "Continue? (y/n)" prompt as a band directly above the input
 - **AND** on `y` it cancels the in-flight turn via `cancelTurn` and ends the routine via `endRoutine` before dispatching the navigation
 - **AND** on `n` or Esc the prompt clears and the routine continues
+
+```
+Starting routine "other" will cancel the active routine "demo". Continue? (y/n)
+```
+
+> **Detail:** The active routine controller can't survive a chat-view reset, and silently dropping it would leak the open log file. `startRoutine` itself still has a defensive `if m.activeRoutine != nil` guard, but in normal flow the gate runs first.
+
+#### Scenario: Gate prompt placement
+
+- **WHEN** the gate prompt is shown
+- **THEN** it renders as a band pinned directly above the input, not as a top-of-screen notification
 
 #### Scenario: Tab completion of routine names
 
 - **WHEN** the user types `/routine ` and presses Tab
 - **THEN** completion draws from `m.routineNames`, populated by `loadRoutineNames()` at chat init and after any manager-view CRUD
+
+### Requirement: Navigation gate guards queued messages
+
+The navigation gate SHALL also guard **queued messages** and can therefore fire with no routine active, because the chat-replacing navigations (`/agents`, `/agent`, `/agent <name>`, `/connections`) would otherwise drop the send queue silently. See the `commands` spec (navigation gate) for that dimension.
+
+#### Scenario: Gate fires for queued messages with no routine active
+
+- **GIVEN** no routine is active but user messages are queued
+- **WHEN** the user runs a chat-replacing navigation (`/agents`, `/agent`, `/agent <name>`, `/connections`)
+- **THEN** the same gate prompt fires instead of silently dropping the send queue
 
 ### Requirement: Routine notifications
 
@@ -503,19 +529,7 @@ Routine state changes (started, paused, ended) and routine errors SHALL be surfa
 
 ### Requirement: Routine status row
 
-When `m.activeRoutine != nil`, the chat View SHALL render a single styled row immediately above the input box. While auto-advancing or mid-turn the trailing segment SHALL be a passive preview:
-
-```
-routine: demo — AUTO — sent: 5/10 — next: <preview>
-```
-
-When the routine is awaiting user input — manual mode, or auto with `paused` set, with no turn in flight and steps remaining — the trailing segment SHALL switch to a call-to-action so the user sees both what the next message is and that the routine is parked on them:
-
-```
-routine: demo — MANUAL — sent: 5/10 — ▶ Press Enter to send: <preview>
-```
-
-`AUTO`/`MANUAL` SHALL reflect the mode; `(paused)` SHALL be appended when `paused` is set. The row SHALL be coloured by mode — amber (`execClr`) for auto, cyan (`userClr`) for manual — so the driver is legible at a glance without the row competing with the purple chat header. The renderer is `routineStatusLine` + `routineStatusStyle` in `routines_chat.go`; the preview length is computed from `m.width` so it grows with the terminal (floor 20 chars, fallback 40 when width is not yet known). `applyLayout()` (`completion.go`) SHALL subtract one row from the viewport height when a routine is active so the status row doesn't push the input off-screen.
+When `m.activeRoutine != nil`, the chat View SHALL render a single styled row immediately above the input box. The trailing segment SHALL be a passive preview while auto-advancing or mid-turn, and a call-to-action when awaiting user input. `AUTO`/`MANUAL` SHALL reflect the mode; `(paused)` SHALL be appended when `paused` is set. The row SHALL be coloured by mode. `applyLayout()` (`completion.go`) SHALL subtract one viewport row when a routine is active.
 
 #### Scenario: Preview while advancing
 
@@ -523,21 +537,42 @@ routine: demo — MANUAL — sent: 5/10 — ▶ Press Enter to send: <preview>
 - **WHEN** the chat View renders
 - **THEN** the status row shows `routine: <name> — AUTO — sent: N/M — next: <preview>` above the input box
 
+```
+routine: demo — AUTO — sent: 5/10 — next: <preview>
+```
+
 #### Scenario: Call-to-action when parked on the user
 
 - **GIVEN** an active routine awaiting user input (manual, or auto with `paused`, no turn in flight, steps remaining)
 - **WHEN** the chat View renders
-- **THEN** the trailing segment reads `▶ Press Enter to send: <preview>`
+- **THEN** the trailing segment reads `▶ Press Enter to send: <preview>`, so the user sees both the next message and that the routine is parked on them
 - **AND** `(paused)` is appended when `paused` is set
+
+```
+routine: demo — MANUAL — sent: 5/10 — ▶ Press Enter to send: <preview>
+```
 
 #### Scenario: Row is coloured by mode and preserves input space
 
 - **WHEN** the status row renders
 - **THEN** it is amber (`execClr`) for auto and cyan (`userClr`) for manual, and `applyLayout()` subtracts one viewport row so the status row doesn't push the input off-screen
 
+> **Detail:** Mode colouring keeps the driver legible at a glance without competing with the purple chat header. The renderer is `routineStatusLine` + `routineStatusStyle` in `routines_chat.go`.
+
+#### Scenario: Preview length tracks terminal width
+
+- **WHEN** the status row computes its preview
+- **THEN** the length is derived from `m.width` so it grows with the terminal, with a floor of 20 chars and a fallback of 40 when width is not yet known
+
 ### Requirement: Routine key bindings
 
-The chat view SHALL bind these keys while relevant to routines:
+The chat view SHALL bind Shift+Tab (cycle mode), Esc (end the active routine), and Enter on empty input (send the next step when idle) while relevant to routines, with the behaviour pinned below.
+
+#### Scenario: Key binding table
+
+- **GIVEN** the chat view
+- **WHEN** the user presses one of these keys
+- **THEN** it behaves as follows
 
 | Key | Behaviour |
 |---|---|
@@ -565,7 +600,13 @@ The chat view SHALL bind these keys while relevant to routines:
 
 ### Requirement: Verification coverage
 
-The routines feature SHALL be pinned by unit tests and a manual smoke procedure. The unit tests SHALL include:
+The routines feature SHALL be pinned by unit tests and a manual smoke procedure. The unit tests SHALL include the files and tests listed in the scenario below, and the manual smoke procedure SHALL follow the steps listed in the smoke scenario.
+
+#### Scenario: Unit tests pin the behaviour
+
+- **WHEN** the routines unit-test suite runs
+- **THEN** parsing, directives, storage, logging, the stale-run filter, the per-final resync, gen-bump semantics, the merge contract, notifications, the duplicate flow, and manual completion are all covered
+- **AND** the suite includes:
 
 - `internal/routines/parse_test.go` — frontmatter parsing, default mode, blank-line preservation, format round-trip.
 - `internal/routines/directives_test.go` — own-line matching, inline-mention rejection, all five directive kinds.
@@ -579,7 +620,12 @@ The routines feature SHALL be pinned by unit tests and a manual smoke procedure.
 - `internal/tui/routines_test.go::TestRoutinesDuplicate_*` / `TestDuplicateRoutineName_*` / `TestRoutinesDetailKey_X_TriggersDelete` / `TestRoutinesDetailKey_D_NoLongerDeletes` — pin the duplicate flow, the collision-suffix algorithm, and the `d` → `x` delete remap.
 - `internal/tui/routines_chat_test.go::TestMaybeAdvanceRoutine_ManualCompletion` / `TestMaybeAdvanceRoutine_ManualMidStepIsNoOp` — pin that manual routines complete on their final reply and stay quiet between steps.
 
-The manual smoke procedure SHALL be:
+#### Scenario: Manual smoke exercises the end-to-end flow
+
+- **GIVEN** a `demo` routine on disk
+- **WHEN** an operator follows the smoke procedure
+- **THEN** manual stepping, completion notification, auto-advance, an assistant `/routine:stop`, logging output, and the navigation gate all behave as described
+- **AND** the procedure is:
 
 1. Drop a routine at `~/.lucinate/routines/demo/STEPS.md` with `mode: manual`. `/routine demo` dispatches step 0; status row reads `MANUAL — sent: 1/N — ▶ Press Enter to send: …`.
 2. Press Enter on an empty input — step 1 dispatches.
@@ -588,15 +634,4 @@ The manual smoke procedure SHALL be:
 5. Have step N's reply emit `/routine:stop` on its own line — routine ends; "Routine 'demo' stopped by assistant." notification appears above the input and survives the post-turn `refreshHistory`.
 6. Repeat with `log: ./routine.log` set — verify a run header and ISO-timestamped `user:` / `assistant:` lines.
 7. Activate a routine, run `/agents` — confirm the gate prompt; `n` keeps the routine running, `y` ends it cleanly and returns to the picker.
-
-#### Scenario: Unit tests pin the behaviour
-
-- **WHEN** the routines unit-test suite runs
-- **THEN** parsing, directives, storage, logging, the stale-run filter, the per-final resync, gen-bump semantics, the merge contract, notifications, the duplicate flow, and manual completion are all covered
-
-#### Scenario: Manual smoke exercises the end-to-end flow
-
-- **GIVEN** a `demo` routine on disk
-- **WHEN** an operator follows the smoke procedure
-- **THEN** manual stepping, completion notification, auto-advance, an assistant `/routine:stop`, logging output, and the navigation gate all behave as described
 

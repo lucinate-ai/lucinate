@@ -8,18 +8,7 @@ The OpenClaw backend (`internal/backend/openclaw`) is a thin adapter over `*clie
 
 ### Requirement: Full capability surface
 
-`Backend.Capabilities()` SHALL report the full surface — every optional sub-interface SHALL be implemented. The capabilities and their use sites are:
-
-| Capability        | Use site                                  |
-|-------------------|-------------------------------------------|
-| `GatewayStatus`   | `/status`                                 |
-| `RemoteExec`      | `!!` — see the `shell-execution` spec     |
-| `SessionCompact`  | `/compact`                                |
-| `Thinking`        | `/think`                                  |
-| `SessionUsage`    | `/stats`                                  |
-| `Cron`            | `/crons` — see the `crons` spec           |
-| `AuthRecovery`    | `AuthRecoveryDeviceToken` — see the connect-and-auth requirement |
-| `AgentWorkspace`  | Workspace field on the create-agent form  |
+`Backend.Capabilities()` SHALL report the full surface — every optional sub-interface SHALL be implemented.
 
 #### Scenario: Every optional sub-interface is implemented
 
@@ -27,21 +16,30 @@ The OpenClaw backend (`internal/backend/openclaw`) is a thin adapter over `*clie
 - **THEN** it reports `GatewayStatus`, `RemoteExec`, `SessionCompact`, `Thinking`, `SessionUsage`, `Cron`, `AuthRecovery`, and `AgentWorkspace`
 - **AND** each maps to its use site (`/status`, `!!`, `/compact`, `/think`, `/stats`, `/crons`, `AuthRecoveryDeviceToken`, and the create-agent form's workspace field)
 
+> **Detail:** Capabilities and their use sites:
+>
+> | Capability        | Use site                                  |
+> |-------------------|-------------------------------------------|
+> | `GatewayStatus`   | `/status`                                 |
+> | `RemoteExec`      | `!!` — see the `shell-execution` spec     |
+> | `SessionCompact`  | `/compact`                                |
+> | `Thinking`        | `/think`                                  |
+> | `SessionUsage`    | `/stats`                                  |
+> | `Cron`            | `/crons` — see the `crons` spec           |
+> | `AuthRecovery`    | `AuthRecoveryDeviceToken` — see the connect-and-auth requirement |
+> | `AgentWorkspace`  | Workspace field on the create-agent form  |
+
 ### Requirement: Connect and auth pass-through with modal auth recovery
 
-`Connect`, `Close`, `Events`, and `Supervise` SHALL be pass-throughs to the underlying client. The TUI's connecting view SHALL route auth failures into modal sub-states:
-
-- `NOT_PAIRED` → pairing-required modal: instructions to approve the device on the gateway host, then Enter to retry.
-- `gateway token mismatch` → device-token modal: clear / reset identity / cancel. `ClearToken` and `ResetIdentity` come from the `DeviceTokenAuth` sub-interface.
-- `gateway token missing` → device-token text prompt; submission stores via `StoreToken`.
-
-Tokens and the Ed25519 device identity SHALL live under `~/.lucinate/identity/<endpoint>/`, isolated per gateway endpoint. The first successful connect after a fresh approval SHALL re-dial transparently so the surviving connection authenticates with the issued token — see the `authentication` spec for the full pairing flow and the re-dial rationale.
+`Connect`, `Close`, `Events`, and `Supervise` SHALL be pass-throughs to the underlying client. The TUI's connecting view SHALL route auth failures into modal sub-states. Tokens and the Ed25519 device identity SHALL live under `~/.lucinate/identity/<endpoint>/`, isolated per gateway endpoint. The first successful connect after a fresh approval SHALL re-dial transparently so the surviving connection authenticates with the issued token (see the `authentication` spec).
 
 #### Scenario: Auth failures route into modal sub-states
 
 - **GIVEN** a connect attempt fails with a recognised auth error
 - **WHEN** the connecting view handles it
-- **THEN** `NOT_PAIRED` opens the pairing-required modal, `gateway token mismatch` opens the device-token modal (clear / reset identity / cancel via `DeviceTokenAuth`'s `ClearToken` and `ResetIdentity`), and `gateway token missing` opens a text prompt that stores the token via `StoreToken`
+- **THEN** `NOT_PAIRED` opens the pairing-required modal: instructions to approve the device on the gateway host, then Enter to retry
+- **AND** `gateway token mismatch` opens the device-token modal: clear / reset identity / cancel, with `ClearToken` and `ResetIdentity` coming from the `DeviceTokenAuth` sub-interface
+- **AND** `gateway token missing` opens a device-token text prompt whose submission stores the token via `StoreToken`
 
 #### Scenario: Transparent re-dial after fresh approval
 
@@ -49,11 +47,11 @@ Tokens and the Ed25519 device identity SHALL live under `~/.lucinate/identity/<e
 - **WHEN** the first successful connect completes
 - **THEN** the backend re-dials transparently so the surviving connection authenticates with the issued token stored under `~/.lucinate/identity/<endpoint>/`
 
+> **Detail:** See the `authentication` spec for the full pairing flow and the re-dial rationale.
+
 ### Requirement: Agent and session model owned by the gateway
 
 Agents SHALL be owned by the gateway. `ListAgents` and `CreateAgent` (with name + workspace) SHALL call straight through. Sessions SHALL be created server-side and identified by the gateway-issued session key. The gateway SHALL seed an `IDENTITY.md` file in the agent's workspace on creation; lucinate SHALL NOT author it.
-
-`DeleteAgent` SHALL forward to `Client.DeleteAgent(ctx, agentID, deleteFiles)`, which sends `protocol.AgentsDeleteParams{AgentID, DeleteFiles: &flag}` over the wire. The `*bool` SHALL always be populated explicitly from the picker's keep-vs-delete-files toggle (see the `agents` spec, deleting-an-agent) — the gateway's implicit "preserve files" default MUST never apply. When `deleteFiles=false` the gateway SHALL drop bindings but leave the agent's workspace files in place; when true the workspace SHALL be wiped along with the bindings.
 
 #### Scenario: Agents and sessions call through to the gateway
 
@@ -62,11 +60,17 @@ Agents SHALL be owned by the gateway. `ListAgents` and `CreateAgent` (with name 
 - **AND** sessions are created server-side and identified by the gateway-issued session key
 - **AND** the gateway seeds `IDENTITY.md` in the agent's workspace, which lucinate does not author
 
+### Requirement: Agent deletion with an explicit files flag
+
+`DeleteAgent` SHALL forward to `Client.DeleteAgent(ctx, agentID, deleteFiles)` with the `DeleteFiles` `*bool` always populated explicitly from the picker's keep-vs-delete-files toggle — the gateway's implicit "preserve files" default MUST never apply. When `deleteFiles=false` the gateway SHALL drop bindings but keep workspace files; when true the workspace SHALL be wiped along with the bindings.
+
 #### Scenario: Delete agent always sends an explicit files flag
 
 - **GIVEN** the picker's keep-vs-delete-files toggle
 - **WHEN** `DeleteAgent` forwards to `Client.DeleteAgent(ctx, agentID, deleteFiles)`
 - **THEN** it sends `protocol.AgentsDeleteParams{AgentID, DeleteFiles: &flag}` with the `*bool` populated explicitly, so the gateway's implicit "preserve files" default never applies
+
+> **Detail:** The toggle is described in the `agents` spec (deleting an agent).
 
 #### Scenario: Delete with files preserved versus wiped
 
@@ -76,9 +80,9 @@ Agents SHALL be owned by the gateway. `ListAgents` and `CreateAgent` (with name 
 
 ### Requirement: Skill catalogue injection on the first turn
 
-The chat layer SHALL pass the active skill catalogue through `ChatSendParams.Skills`. The backend SHALL prepend a `System:`-prefixed block — `Available agent skills (activate with /skill-name): …` — to the first turn of each session via `takePendingCatalog(sessionKey, skills)`. After the first turn, `catalogSent[sessionKey] = true` and subsequent sends SHALL omit the block.
+The chat layer SHALL pass the active skill catalogue via `ChatSendParams.Skills`. The backend SHALL prepend a `System:`-prefixed skills block to the first turn of each session via `takePendingCatalog(sessionKey, skills)`; after the first turn, `catalogSent[sessionKey] = true` and subsequent sends SHALL omit the block.
 
-The check-and-mark SHALL be mutex-guarded so two concurrent sends on the same session cannot both emit the catalogue. Every line of the block SHALL be prefixed with `System:` so the gateway's prompt assembler can identify it as a session-level system block (retained server-side across turns) and so `stripSystemLines` on the client side hides it from the visible transcript on history refresh.
+The check-and-mark SHALL be mutex-guarded so two concurrent sends on the same session cannot both emit the catalogue. Every line of the block SHALL be prefixed with `System:`.
 
 #### Scenario: Catalogue prepended once per session
 
@@ -111,14 +115,7 @@ The check-and-mark SHALL be mutex-guarded so two concurrent sends on the same se
 
 ### Requirement: Cross-backend status payload
 
-`Status(ctx, agentID, sessionKey)` SHALL assemble the cross-backend `BackendStatus` from a single gateway `/health` round-trip plus accessors on `*client.Client`:
-
-- Common header — `Type: "openclaw"`, the gateway WebSocket URL, and `"device token"` / `"anonymous"` derived from whether a token is loaded for this endpoint.
-- `Gateway` block — the health snapshot (sessions, agents, channels), the gateway version and uptime from the connect handshake, and the negotiated protocol version bounded by `protocol.MinProtocolVersion` and `protocol.ProtocolVersion` (the same pair advertised in `ConnectParams.MinProtocol`/`MaxProtocol`, so the displayed range matches what the handshake actually negotiated against).
-
-If the health fetch fails, `Status` SHALL still return a populated payload with `Gateway.Health = nil` and SHALL surface the error to the caller; the TUI SHALL render the body and the error as separate system messages rather than swallowing either.
-
-`agentID` and `sessionKey` SHALL be ignored — OpenClaw's per-session state lives on the gateway and is already reflected in the health snapshot.
+`Status(ctx, agentID, sessionKey)` SHALL assemble the cross-backend `BackendStatus` (common header plus `Gateway` block) from a single gateway `/health` round-trip plus accessors on `*client.Client`. If the health fetch fails, `Status` SHALL still return a populated payload with `Gateway.Health = nil` and SHALL surface the error to the caller; the TUI SHALL render the body and the error as separate system messages rather than swallowing either. `agentID` and `sessionKey` SHALL be ignored.
 
 #### Scenario: Status assembled from a single health round-trip
 
@@ -126,6 +123,8 @@ If the health fetch fails, `Status` SHALL still return a populated payload with 
 - **THEN** it assembles `BackendStatus` from one gateway `/health` round-trip plus `*client.Client` accessors
 - **AND** the common header carries `Type: "openclaw"`, the gateway WebSocket URL, and `"device token"` or `"anonymous"` per whether a token is loaded for this endpoint
 - **AND** the `Gateway` block carries the health snapshot (sessions, agents, channels), the gateway version and uptime from the connect handshake, and the protocol version bounded by `protocol.MinProtocolVersion` and `protocol.ProtocolVersion` (matching `ConnectParams.MinProtocol`/`MaxProtocol`)
+
+> **Detail:** The protocol bounds are the same pair advertised in `ConnectParams.MinProtocol`/`MaxProtocol`, so the displayed range matches what the handshake actually negotiated against.
 
 #### Scenario: Health fetch failure still returns a payload
 
