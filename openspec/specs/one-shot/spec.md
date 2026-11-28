@@ -110,7 +110,7 @@ The default-key rule SHALL be shared with the TUI agent picker so `send` and "se
 
 ### Requirement: Detach mode
 
-`Send` in detach mode (`--detach`) SHALL skip step 8's wait: after `ChatSend` returns, `Send` SHALL return nil regardless of subsequent events. `--detach` returns as soon as `ChatSend` resolves its RPC ack. Detach guarantees that validation errors surface synchronously and that the gateway has accepted the turn and assigned a run ID. It does **not** guarantee that the assistant will reply, nor that a reply, if it arrives, ever reaches stdout.
+`Send` in detach mode (`--detach`) SHALL skip the final wait for the reply: after `ChatSend` returns, `Send` SHALL return nil regardless of subsequent events. `--detach` returns as soon as `ChatSend` resolves its RPC ack. Detach guarantees that validation errors surface synchronously and that the gateway has accepted the turn and assigned a run ID. It does **not** guarantee that the assistant will reply, nor that a reply, if it arrives, ever reaches stdout.
 
 #### Scenario: Detach returns on the ack
 - **GIVEN** `--detach` is set
