@@ -84,3 +84,44 @@ interactive command never blocks on a huge transcript.
 The agent ID is derived from the user-supplied name via `slugify` (lowercase, alphanumerics and
 hyphens only). The constraint isn't cosmetic: the ID is also the session key, so it has to
 round-trip through gateway-protocol fields without escaping.
+
+## A 200 is not a reply
+
+An OpenAI-compatible base URL can answer `200` and still say nothing: a proxy
+interstitial, a captive portal, or a URL that points at a web page all do. The
+stream parser only understands `data:` lines, so before the guard existed such a
+response produced zero deltas, a clean EOF, and an empty `final` event — a blank
+success with no assistant turn in `history.jsonl` and nothing in the log.
+
+The body is scanned whatever its `Content-Type`, and a body that yields no
+parseable JSON frame fails the run. When the `Content-Type` is not
+`text/event-stream`, the error names it together with the first bytes of the
+body (enough to recognise an HTML page); otherwise it says the stream carried
+no data frames.
+
+The label alone is deliberately not the test. Some compatible servers and
+proxies send a valid stream under another `Content-Type`, and rejecting on the
+header would break them for no gain: the frame count already separates a web
+page from a reply. Nor is the final text the test: a finish-only chunk proves
+the endpoint spoke the protocol, so an empty answer stays a legitimate empty
+answer rather than an error. The same check guards `/compact`'s summarisation
+call, which streams through the same path.
+
+## Bounded waits
+
+Streaming cannot carry a whole-request deadline — a long answer is legitimately
+long — so the bounds are placed at the two points where silence is always a
+fault:
+
+- `httpcommon.ResponseHeaderTimeout` (5 min) bounds the wait for response
+  headers, so a server that accepts the TCP connection and never answers fails
+  visibly. Ollama and vLLM send no headers until a cold model has loaded, so a
+  tighter bound (an earlier draft used 60 s) would fail a large model's first
+  request;
+- `streamIdleTimeout` (5 min, reset by every frame) cancels a run that goes
+  quiet and reports "the endpoint sent nothing for 5m0s". The bound is generous
+  on purpose: a local server loading a large model can be silent for minutes
+  before the first token, and that is a slow start, not a dead stream.
+
+The CLI adds an outer bound per invocation (`--timeout`, default 10m, `0` waits
+forever) because a script cannot recover from a process that never returns.
