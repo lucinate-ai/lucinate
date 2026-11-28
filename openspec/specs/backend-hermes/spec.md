@@ -66,7 +66,7 @@ The Hermes backend (`internal/backend/hermes`) SHALL be a sibling of the OpenAI 
 - **THEN** the active session identifier is shown so the user can see which server-side session the next turn continues
 - **AND** the OpenClaw-specific gateway-health block is omitted via the per-section gating in `formatBackendStatus` (`internal/tui/commands.go`)
 
-### Requirement: One profile, one agent
+### Requirement: Profiles are agents
 
 `ListAgents` SHALL return a single synthetic entry (ID `hermes`) representing the connected Hermes profile; when `agents.list` returns no processes, the backend SHALL fall back to one synthetic profile agent named from `session.create` `info.profile_name`. `CreateAgent` and `DeleteAgent` SHALL both be rejected with clear errors pointing the user at server-side profile configuration on the host. There SHALL be no multi-agent concept within a single Hermes connection.
 
@@ -215,3 +215,64 @@ In this phase the backend SHALL auto-decline every server → client blocking as
 - **THEN** it calls the paired `<type>.respond` RPC with a deny/cancel value (e.g. `approval.respond {session_id, choice:"deny"}`) and renders a visible system message explaining the request is not supported yet, so the turn does not hang
 
 > **Detail:** Each ask carries a `request_id` and is answered by its paired RPC: `clarify.respond`, `sudo.respond`, `secret.respond`, or `approval.respond`.
+
+### Requirement: Sessions run as the selected profile
+
+`CreateSession` SHALL send the selected profile as `profile` on `session.create` and
+`session.resume`, and `SessionsList` SHALL pass it on `session.list`. A session's identity in the
+client SHALL be profile-qualified (`<profile>::<stored id>`), so two sessions with the same
+stored id in different profiles cannot collide.
+
+#### Scenario: A new session runs as the selected profile
+
+- **GIVEN** the user selects the `librarian` profile
+- **WHEN** the backend creates a session
+- **THEN** `session.create` carries `profile: "librarian"`
+- **AND** the session's reported profile is `librarian`
+
+#### Scenario: Sessions are listed per profile
+
+- **GIVEN** the `librarian` profile is selected
+- **WHEN** the session browser loads
+- **THEN** `session.list` carries `profile: "librarian"`
+- **AND** only that profile's sessions are shown
+
+### Requirement: Session model switching
+
+`SessionPatchModel` SHALL switch the session model through the gateway's own command dispatcher
+(`slash.exec`, command `/model <reference>`), because the gateway has no dedicated model-patch
+RPC. The reference SHALL be the qualified `<provider>/<id>` form the model picker produced. The
+gateway's answer SHALL be surfaced verbatim when it refuses, and a successful switch SHALL update
+the session's reported model.
+
+#### Scenario: A model switch reaches the gateway
+
+- **GIVEN** a live session on model `deepseek/deepseek-v4.1-flash`
+- **WHEN** the user selects `xiaomi/mimo-v2.6-flash`
+- **THEN** `slash.exec` is called with `/model xiaomi/mimo-v2.6-flash`
+- **AND** the header model becomes `xiaomi/mimo-v2.6-flash`
+
+#### Scenario: The gateway's refusal is shown
+
+- **GIVEN** a model reference the gateway rejects
+- **WHEN** the switch is attempted
+- **THEN** the gateway's message is returned to the user unchanged
+- **AND** the previously reported model stays in place
+
+### Requirement: Model options accept both entry shapes
+
+`ModelsList` SHALL accept a provider's `models` entries from `model.options` both as plain
+`"provider/model"` strings and as `{id, name}` objects, and SHALL take the active model from the
+top-level `model` field.
+
+#### Scenario: A current gateway sends string entries
+
+- **GIVEN** `model.options` returns a provider whose `models` is a list of strings
+- **WHEN** the model picker loads
+- **THEN** every string is offered as a model
+
+#### Scenario: An older gateway sends object entries
+
+- **GIVEN** `model.options` returns a provider whose `models` is a list of `{id, name}` objects
+- **WHEN** the model picker loads
+- **THEN** every object is offered as a model
