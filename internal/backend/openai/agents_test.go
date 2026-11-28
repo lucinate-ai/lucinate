@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +11,7 @@ import (
 func newTestStore(t *testing.T) *AgentStore {
 	t.Helper()
 	home := t.TempDir()
-	setTestHome(t, home)
+	testutil.SetHome(t, home)
 	store, err := NewAgentStore("conn-1")
 	if err != nil {
 		t.Fatalf("NewAgentStore: %v", err)
@@ -123,7 +124,7 @@ func TestAgentStore_RewriteHistoryReplacesContents(t *testing.T) {
 }
 
 func TestAgentStore_RewriteHistoryFilePrivacy(t *testing.T) {
-	requirePosixFileModes(t)
+	testutil.RequirePOSIXFileModes(t)
 	store := newTestStore(t)
 	meta, _ := store.Create("agent", "", "", "")
 	if err := store.RewriteHistory(meta.ID, []Message{{Role: "user", Content: "hi"}}); err != nil {
@@ -287,7 +288,7 @@ func TestAgentStore_ArchiveMissingAgent(t *testing.T) {
 }
 
 func TestAgentStore_FilesArePrivate(t *testing.T) {
-	requirePosixFileModes(t)
+	testutil.RequirePOSIXFileModes(t)
 	store := newTestStore(t)
 	meta, _ := store.Create("alpha", "ident", "soul", "")
 	_ = store.AppendMessage(meta.ID, Message{Role: "user", Content: "hi"})

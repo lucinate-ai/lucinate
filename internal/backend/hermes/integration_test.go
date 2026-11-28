@@ -21,6 +21,7 @@ package hermes
 import (
 	"context"
 	"encoding/json"
+	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,7 +51,7 @@ func liveBackend(t *testing.T) *Backend {
 	if _, err := os.Stat(envFile); err == nil {
 		_ = godotenv.Load(envFile)
 	}
-	setTestHome(t)
+	testutil.SetHome(t)
 
 	baseURL := os.Getenv("LUCINATE_HERMES_BASE_URL")
 	if baseURL == "" {

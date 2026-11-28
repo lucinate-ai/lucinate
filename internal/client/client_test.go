@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
@@ -64,7 +65,7 @@ func TestIdentityDirForEndpoint(t *testing.T) {
 	// The expected paths are anchored at <home>/.lucinate, so the home must
 	// be a temp dir — and LUCINATE_DATA_DIR blanked — or an ambient data dir
 	// replaces that prefix and the suffix assertions miss.
-	setTestHome(t)
+	testutil.SetHome(t)
 	tests := []struct {
 		name       string
 		gatewayURL string
@@ -122,7 +123,7 @@ func TestIdentityDirForEndpoint(t *testing.T) {
 func newTestClient(t *testing.T) (*Client, string) {
 	t.Helper()
 	dir := t.TempDir()
-	setTestHome(t, dir)
+	testutil.SetHome(t, dir)
 	c, err := New(&config.Config{GatewayURL: "http://example.com", WSURL: "ws://example.com/ws"})
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
