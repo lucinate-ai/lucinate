@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,7 +14,7 @@ import (
 func withHomeDir(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	return home
 }
 
@@ -154,6 +155,7 @@ func TestLoadConnections_MalformedFileReturnsEmpty(t *testing.T) {
 }
 
 func TestSaveConnections_FileMode(t *testing.T) {
+	testutil.RequirePOSIXFileModes(t)
 	home := withHomeDir(t)
 	if err := SaveConnections(Connections{}); err != nil {
 		t.Fatalf("SaveConnections: %v", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +23,7 @@ import (
 // server.
 func newBackend(t *testing.T, srv *httptest.Server) *Backend {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t)
 	b, err := New(Options{
 		ConnectionID: "conn-test",
 		BaseURL:      srv.URL + "/v1",

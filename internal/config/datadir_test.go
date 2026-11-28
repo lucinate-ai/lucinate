@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"path/filepath"
 	"testing"
 )
@@ -11,7 +12,7 @@ func TestDataDir_HomeFallback(t *testing.T) {
 	t.Cleanup(func() { SetDataDir("") })
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	got, err := DataDir()
 	if err != nil {
@@ -26,7 +27,7 @@ func TestDataDir_EnvVarOverridesHome(t *testing.T) {
 	SetDataDir("")
 	t.Cleanup(func() { SetDataDir("") })
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t)
 	envDir := t.TempDir()
 	t.Setenv(DataDirEnvVar, envDir)
 

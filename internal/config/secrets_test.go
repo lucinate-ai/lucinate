@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/lucinate-ai/lucinate/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,6 +43,7 @@ func TestSecrets_EmptyKeyDeletes(t *testing.T) {
 }
 
 func TestSecrets_FileMode(t *testing.T) {
+	testutil.RequirePOSIXFileModes(t)
 	home := withHomeDir(t)
 	if err := SetAPIKey("conn-a", "secret"); err != nil {
 		t.Fatal(err)
