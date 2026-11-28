@@ -2,12 +2,7 @@
 
 ### Requirement: Queued-message footer
 
-Messages the user submits while a turn is streaming SHALL be held in `chatModel.pendingMessages`
-and rendered by `renderPendingMessages` as dim/italic `You (queued):` rows in a fixed footer below
-the tool-activity strip, not in the scrollable transcript; only an error notification sits lower
-(see the `chat-ux` view region order). `applyLayout` SHALL reserve the footer's height and re-run
-whenever the queue changes, and `drainQueue` SHALL dispatch queued messages in FIFO order once the
-in-flight turn finalises.
+Messages submitted while a turn streams SHALL be held in `chatModel.pendingMessages` and rendered by `renderPendingMessages` as dim/italic `You (queued):` shadows in a fixed footer **below** the tool-activity strip, not in the transcript. `applyLayout` SHALL reserve the footer's height via `pendingHeight` and re-run whenever the queue changes. `drainQueue` SHALL dispatch queued messages in FIFO order once the in-flight turn finalises.
 
 #### Scenario: Queued message shown as a footer shadow
 
@@ -24,6 +19,8 @@ in-flight turn finalises.
 
 - **WHEN** the in-flight turn finalises
 - **THEN** `drainQueue` dispatches each queued message in FIFO order
+
+> **Detail:** The footer placement keeps the reading order intuitive: transcript (what happened) → tool strip (what's running) → queued shadows (what's next). Only an error notification sits lower, between the queue and the input; see the `chat-ux` spec (view region order) for the full top-to-bottom layout.
 
 ## ADDED Requirements
 
