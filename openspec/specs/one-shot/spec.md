@@ -6,21 +6,35 @@
 ## Requirements
 ### Requirement: Send lifecycle pipeline
 
-`app.Send` (`app/send.go`) SHALL run an eight-step pipeline:
-
-1. **Resolve the connection.** `LoadConnections()` from `internal/config`, then `resolveSendConnection` matches the user-supplied `--connection` first by ID and then case-insensitively by `Name`. A missing connection SHALL be a clean error — the resolver MUST NOT fall through to the entry-view decision tree (`config.ResolveEntryConnection`), which is TUI-only.
-2. **Build the backend.** `DefaultBackendFactory` (`app/factory.go`) dispatches by `Connection.Type` — the same factory the TUI uses, with the same auth wiring (per-connection secrets store, env-var fallback for OpenAI, etc.).
-3. **Connect.** `backend.Backend.Connect`. A failure SHALL tear the backend back down before returning. There is no auth-recovery modal in this mode; an auth error surfaces as a normal error and the process exits non-zero.
-4. **Mark the connection as last-used.** Mirrors the TUI's "last used = default" pattern via `Connections.MarkUsed` + `config.SaveConnections` so the next launch (TUI or `send`) picks the same connection by default.
-5. **List agents and resolve the agent.** `ListAgents`, then `resolveSendAgent` matches first by ID and then by case-insensitive `Name`.
-6. **Default the session key.** `defaultSessionKey` mirrors the TUI's pick in `internal/tui/select.go`: `AgentsListResult.MainKey` when the chosen agent is the default agent (`agent.ID == list.DefaultID`), otherwise the literal string `"main"`. An explicit `--session` flag short-circuits this.
-7. **Create or resume the session.** `CreateSession` round-trips through the backend; the canonical key it returns is what `ChatSend` uses. OpenClaw asks the gateway; OpenAI-compat returns `agentID` (agent ≡ session); Hermes returns the synthetic agent ID.
-8. **Subscribe before send, then dispatch.** A `replyCollector` goroutine starts draining `backend.Events()` *before* `ChatSend` is called so the final event cannot race past the consumer. `ChatSend` returns its RPC ack containing the run ID; the collector is told the run ID after the ack lands so events from concurrent turns on the same session are filtered out.
+`app.Send` (`app/send.go`) SHALL run an eight-step pipeline: resolve the connection, build the backend, connect, mark the connection as last-used, resolve the agent, default the session key, create or resume the session, then subscribe before send and dispatch. A missing connection SHALL be a clean error — the resolver MUST NOT fall through to the TUI-only entry-view decision tree (`config.ResolveEntryConnection`). A connect failure SHALL tear the backend back down before returning.
 
 #### Scenario: Missing connection is a clean error
-- **WHEN** `--connection` names a connection that resolves against neither an ID nor a case-insensitive `Name`
+- **GIVEN** connections loaded via `LoadConnections()` from `internal/config`
+- **WHEN** `--connection` names a connection that `resolveSendConnection` matches against neither an ID (tried first) nor a case-insensitive `Name`
 - **THEN** `resolveSendConnection` returns a clean error
-- **AND** it does NOT fall through to `config.ResolveEntryConnection`, which is TUI-only
+- **AND** it does NOT fall through to the entry-view decision tree `config.ResolveEntryConnection`, which is TUI-only
+
+#### Scenario: Backend built by the shared factory
+- **WHEN** `app.Send` builds the backend
+- **THEN** `DefaultBackendFactory` (`app/factory.go`) dispatches by `Connection.Type` — the same factory the TUI uses, with the same auth wiring (per-connection secrets store, env-var fallback for OpenAI, etc.)
+
+#### Scenario: Connection marked last-used
+- **WHEN** `backend.Backend.Connect` succeeds
+- **THEN** `Connections.MarkUsed` + `config.SaveConnections` record the connection, mirroring the TUI's "last used = default" pattern so the next launch (TUI or `send`) picks the same connection by default
+
+#### Scenario: Agent resolved by ID then name
+- **WHEN** agents are listed via `ListAgents`
+- **THEN** `resolveSendAgent` matches first by ID and then by case-insensitive `Name`
+
+#### Scenario: Session key defaulted unless explicit
+- **WHEN** the session key is chosen
+- **THEN** `defaultSessionKey` mirrors the TUI's pick in `internal/tui/select.go` — `AgentsListResult.MainKey` when the chosen agent is the default agent (`agent.ID == list.DefaultID`), otherwise the literal string `"main"`
+- **AND** an explicit `--session` flag short-circuits this
+
+#### Scenario: Canonical session key from CreateSession
+- **WHEN** `CreateSession` round-trips through the backend
+- **THEN** the canonical key it returns is what `ChatSend` uses
+- **AND** OpenClaw asks the gateway; OpenAI-compat returns `agentID` (agent ≡ session); Hermes returns the synthetic agent ID
 
 #### Scenario: Full happy-path turn
 - **GIVEN** a valid connection, agent, and message
@@ -51,21 +65,27 @@
 
 ### Requirement: Default session selection
 
-The default-key rule SHALL be shared with the TUI agent picker so `lucinate send` and "select agent → open" land on the same gateway-side session. When `--session` is unset, `app.Send` SHALL first prefer the external-messaging conversation the user holds with the agent (via `backend.PickMessagingSessionKey`; see the `sessions` spec, `Messaging-conversation default session`), and only when there is none SHALL it fall back to the shared default:
+The default-key rule SHALL be shared with the TUI agent picker so `send` and "select agent → open" land on the same session. With `--session` unset, `app.Send` SHALL prefer the external-messaging conversation (`backend.PickMessagingSessionKey`), and only when there is none SHALL it fall back to the shared default. `CreateSession` SHALL resume an existing key; otherwise the gateway SHALL provision one. Stateless backends (OpenAI, Hermes) SHALL ignore the key shape and route by `agentID`.
+
+#### Scenario: Send and the TUI picker land on the same session
+- **GIVEN** the same connection and agent
+- **WHEN** `lucinate send` runs with `--session` unset, or the user selects the agent and opens it in the TUI
+- **THEN** both land on the same gateway-side session
+
+#### Scenario: Messaging conversation preferred when present
+- **GIVEN** the chosen agent has an external-messaging direct conversation and `--session` is unset
+- **WHEN** the session key is defaulted
+- **THEN** the messaging conversation's key is passed to `CreateSession` (see the `sessions` spec, `Messaging-conversation default session`)
+
+#### Scenario: Shared default when no messaging conversation exists
+- **GIVEN** `--session` is unset and the agent has no messaging conversation
+- **WHEN** the session key is defaulted
+- **THEN** the key passed to `CreateSession` follows this table:
 
 | Agent | `--session` unset, no messaging conversation → key passed to `CreateSession` |
 |-------|---------------------------------------------------|
 | Default agent (`agent.ID == list.DefaultID`) | `list.MainKey` |
 | Any other agent                              | `"main"` (literal)                                |
-
-If the same key already exists on the gateway, `CreateSession` SHALL resume it; if not, the gateway SHALL provision one. From the script's point of view, `lucinate send --connection X --agent Y "hello"` repeats into the same conversation forever unless `--session` is supplied.
-
-The literal-`"main"` fallback for non-default agents matches what the TUI passes when the user opens a non-default agent that has no messaging conversation. Backends that don't keep server-side session state (OpenAI, Hermes) SHALL ignore the key shape and route by `agentID` regardless, and expose no messaging conversation so the fallback always applies.
-
-#### Scenario: Messaging conversation preferred when present
-- **GIVEN** the chosen agent has an external-messaging direct conversation and `--session` is unset
-- **WHEN** the session key is defaulted
-- **THEN** the messaging conversation's key is passed to `CreateSession`
 
 #### Scenario: Default agent uses the main-session key
 - **GIVEN** the chosen agent is the default agent (`agent.ID == list.DefaultID`), has no messaging conversation, and `--session` is unset
@@ -80,28 +100,17 @@ The literal-`"main"` fallback for non-default agents matches what the TUI passes
 #### Scenario: Repeated sends land in the same conversation
 - **GIVEN** `--session` is not supplied
 - **WHEN** `lucinate send --connection X --agent Y "hello"` is run repeatedly
-- **THEN** `CreateSession` resumes the existing key if present or the gateway provisions one, so the turns repeat into the same conversation
+- **THEN** `CreateSession` resumes the existing key if present or the gateway provisions one, so the turns repeat into the same conversation forever unless `--session` is supplied
 
 #### Scenario: Stateless backends route by agent
-- **GIVEN** an OpenAI or Hermes backend that keeps no server-side session state
+- **GIVEN** an OpenAI or Hermes backend that keeps no server-side session state (a stateless backend)
 - **WHEN** a session key is passed
 - **THEN** the backend ignores the key shape and routes by `agentID`
+- **AND** it exposes no messaging conversation, so the fallback always applies
 
 ### Requirement: Detach mode
 
-`Send` in detach mode (`--detach`) SHALL skip step 8's wait: after `ChatSend` returns, `Send` SHALL return nil regardless of subsequent events. `--detach` returns as soon as `ChatSend` resolves its RPC ack.
-
-This guarantees:
-
-- Validation errors surface synchronously: missing flag, no such agent, no such connection, wire-level rejection (auth, idempotency conflict, malformed input).
-- The gateway has accepted the turn and assigned a run ID.
-
-It does **not** guarantee:
-
-- That the assistant will reply.
-- That a reply, if it arrives, ever reaches stdout — the run continues server-side, and the streaming events are consumed nowhere in detach mode. The reply is rendered the next time the user opens the TUI on that session, just as if a previous TUI window had been closed mid-turn.
-
-Detach is intended for cron-style automation ("nudge the agent at 09:00 to draft the morning digest, render the result on my next browse") and for fire-and-forget shell-pipeline steps that don't care about the response text.
+`Send` in detach mode (`--detach`) SHALL skip step 8's wait: after `ChatSend` returns, `Send` SHALL return nil regardless of subsequent events. `--detach` returns as soon as `ChatSend` resolves its RPC ack. Detach guarantees that validation errors surface synchronously and that the gateway has accepted the turn and assigned a run ID. It does **not** guarantee that the assistant will reply, nor that a reply, if it arrives, ever reaches stdout.
 
 #### Scenario: Detach returns on the ack
 - **GIVEN** `--detach` is set
@@ -113,26 +122,28 @@ Detach is intended for cron-style automation ("nudge the agent at 09:00 to draft
 - **WHEN** there is a missing flag, no such agent, no such connection, or a wire-level rejection (auth, idempotency conflict, malformed input)
 - **THEN** the error surfaces synchronously
 
+#### Scenario: Turn accepted before detach returns
+- **GIVEN** `--detach` is set
+- **WHEN** `Send` returns nil
+- **THEN** the gateway has accepted the turn and assigned a run ID
+- **AND** there is no guarantee that the assistant will reply
+
 #### Scenario: Detach does not guarantee a reply reaches stdout
 - **GIVEN** `--detach` is set and the gateway has accepted the turn with a run ID
 - **WHEN** the assistant later replies
 - **THEN** the reply is not written to stdout — the run continues server-side and streaming events are consumed nowhere
-- **AND** the reply is rendered the next time the user opens the TUI on that session
+- **AND** the reply is rendered the next time the user opens the TUI on that session, just as if a previous TUI window had been closed mid-turn
+
+> **Detail:** Detach is intended for cron-style automation ("nudge the agent at 09:00 to draft the morning digest, render the result on my next browse") and for fire-and-forget shell-pipeline steps that don't care about the response text.
 
 ### Requirement: The `ask` alias
 
-`lucinate ask` (`internal/cli/ask.go`) SHALL be a thin wrapper over the same `app.Send` pipeline — there is no second code path. The only difference from `send` is where the flags' default values come from:
-
-- `runAsk` loads `config.LoadPreferences().Ask` (a `config.AskDefaults` block in `config.json`) and seeds the `ask` flag set's defaults with it. An omitted `-c`/`-a`/`-s`/`-d` SHALL fall back to the saved value; an explicit flag SHALL still override it, because `flag` parsing runs after the defaults are set.
-- After parsing, `runAsk` SHALL guard on a blank connection or agent and return an `ask:`-prefixed error pointing the user at `/settings ▸ Ask command defaults`, rather than letting `app.Send`'s `send:`-prefixed "required" error surface for what is, in `ask`'s world, a configuration gap.
-- Everything else — message join, `--`/dash handling, the `app.Send` dispatch — SHALL be identical to `runSend`.
-
-`config.AskDefaults` has one field per `send` flag (`Connection`, `Agent`, `Session`, `Detach`). The three files carry mutual `KEEP IN SYNC` comments (`internal/cli/send.go`, `internal/cli/ask.go`, `internal/config/preferences.go`): a new field added to `send` should gain an `AskDefaults` field and a row in the TUI sub-screen so `ask` stays a complete alias. The defaults are edited in the TUI under `/settings ▸ Ask command defaults` (`internal/tui/askconfigview.go`); see the `commands` spec for `/settings` dispatch.
+`lucinate ask` (`internal/cli/ask.go`) SHALL be a thin wrapper over the same `app.Send` pipeline — there is no second code path. It differs from `send` only in where flag defaults come from. An omitted `-c`/`-a`/`-s`/`-d` SHALL fall back to the saved value; an explicit flag SHALL still override it. After parsing, `runAsk` SHALL guard on a blank connection or agent and return an `ask:`-prefixed error pointing at `/settings ▸ Ask command defaults`. Everything else SHALL be identical to `runSend`.
 
 #### Scenario: Omitted flag falls back to saved default
-- **GIVEN** a `config.AskDefaults` block in `config.json`
+- **GIVEN** a `config.AskDefaults` block in `config.json`, loaded by `runAsk` via `config.LoadPreferences().Ask`
 - **WHEN** `-c`/`-a`/`-s`/`-d` is omitted from an `ask` invocation
-- **THEN** the value falls back to the saved default, because `runAsk` seeds the flag set's defaults before `flag` parsing
+- **THEN** the value falls back to the saved default, because `runAsk` seeds the `ask` flag set's defaults from it before `flag` parsing — this is the only difference from `send`
 
 #### Scenario: Explicit flag overrides the saved default
 - **GIVEN** a saved `AskDefaults` value for a flag
@@ -142,15 +153,22 @@ Detach is intended for cron-style automation ("nudge the agent at 09:00 to draft
 #### Scenario: Blank connection or agent yields an ask-prefixed error
 - **GIVEN** an `ask` invocation whose resolved connection or agent is blank
 - **WHEN** `runAsk` guards after parsing
-- **THEN** it returns an `ask:`-prefixed error pointing at `/settings ▸ Ask command defaults`, rather than `app.Send`'s `send:`-prefixed "required" error
+- **THEN** it returns an `ask:`-prefixed error pointing at `/settings ▸ Ask command defaults`, rather than `app.Send`'s `send:`-prefixed "required" error for what is, in `ask`'s world, a configuration gap
 
 #### Scenario: Everything else matches runSend
 - **WHEN** an `ask` turn is dispatched
 - **THEN** message join, `--`/dash handling, and the `app.Send` dispatch are identical to `runSend`
 
+> **Detail:** `config.AskDefaults` has one field per `send` flag (`Connection`, `Agent`, `Session`, `Detach`). The three files carry mutual `KEEP IN SYNC` comments (`internal/cli/send.go`, `internal/cli/ask.go`, `internal/config/preferences.go`): a new field added to `send` should gain an `AskDefaults` field and a row in the TUI sub-screen so `ask` stays a complete alias. The defaults are edited in the TUI under `/settings ▸ Ask command defaults` (`internal/tui/askconfigview.go`); see the `commands` spec for `/settings` dispatch.
+
 ### Requirement: Embedding `app.Send` from Go
 
-`SendOptions` SHALL be the embedder's seam set:
+`SendOptions` SHALL be the embedder's seam set. `ConnectionsStore`, when non-nil, SHALL suppress the implicit `SaveConnections` after `MarkUsed`. The function is single-shot — there is no streaming surface and no incremental callback. Embedders that need to observe deltas, tool events, or thinking blocks SHALL drive `app.Program` directly.
+
+#### Scenario: Nil options resolve to defaults
+- **GIVEN** `SendOptions` with `BackendFactory: nil` and `ConnectionsStore: nil`
+- **WHEN** `app.Send` runs
+- **THEN** `BackendFactory` resolves to `DefaultBackendFactory` and `ConnectionsStore` resolves to `LoadConnections()`
 
 ```go
 err := app.Send(ctx, app.SendOptions{
@@ -165,24 +183,19 @@ err := app.Send(ctx, app.SendOptions{
 })
 ```
 
-- `Out` is where the reply is written when not detached.
-- `BackendFactory` lets tests substitute a fake backend (see `app/send_test.go` for the pattern) without going through `DefaultBackendFactory`'s auth / secrets wiring.
-- `ConnectionsStore`, when non-nil, SHALL suppress the implicit `SaveConnections` after `MarkUsed` so test runs don't leave a dirty `connections.json` on disk; production callers leave it nil.
-
-The function is single-shot — there is no streaming surface and no incremental callback. Embedders that need to observe deltas, tool events, or thinking blocks SHALL drive `app.Program` directly.
-
-#### Scenario: Nil options resolve to defaults
-- **GIVEN** `SendOptions` with `BackendFactory: nil` and `ConnectionsStore: nil`
-- **WHEN** `app.Send` runs
-- **THEN** `BackendFactory` resolves to `DefaultBackendFactory` and `ConnectionsStore` resolves to `LoadConnections()`
+#### Scenario: Reply written to Out
+- **GIVEN** `SendOptions.Out` is set and `Detach` is false
+- **WHEN** the reply arrives
+- **THEN** it is written to `Out`
 
 #### Scenario: Non-nil ConnectionsStore suppresses the disk write
 - **GIVEN** a non-nil `ConnectionsStore`
 - **WHEN** the connection is marked used
-- **THEN** the implicit `SaveConnections` after `MarkUsed` is suppressed so no dirty `connections.json` is left on disk
+- **THEN** the implicit `SaveConnections` after `MarkUsed` is suppressed so test runs don't leave a dirty `connections.json` on disk
+- **AND** production callers leave it nil
 
 #### Scenario: Fake backend for tests
-- **GIVEN** a `BackendFactory` supplied by a test
+- **GIVEN** a `BackendFactory` supplied by a test (see `app/send_test.go` for the pattern)
 - **WHEN** `app.Send` builds the backend
 - **THEN** the fake backend is used without going through `DefaultBackendFactory`'s auth / secrets wiring
 
@@ -193,40 +206,44 @@ The function is single-shot — there is no streaming surface and no incremental
 
 ### Requirement: Reply text extraction
 
-The shared wire-format parser SHALL live at `internal/backend/chatevent.go` as the single seam for reply-text extraction:
-
-- `backend.ExtractChatText(raw)` SHALL handle the two shapes a chat event's `Message` can take — a plain JSON string (delta) or a `{ content: [{type, text}, ...] }` object (final). It is used by the TUI's chat view (`internal/tui/events.go`) and by `app/send.go`'s `replyCollector` so both paths agree on what the visible body is.
-- `backend.ExtractChatThinking(raw)` SHALL return the concatenated `type:"thinking"` blocks from a final event. Currently only the TUI consumes this; `Send` ignores thinking blocks because the contract for `--connection X --agent Y "msg"` is "the assistant's reply on stdout", not the deliberation that led to it.
-
-If a backend ever changes the wire shape, both consumers update together — the parser is the single seam.
+The shared wire-format parser SHALL live at `internal/backend/chatevent.go` as the single seam for reply-text extraction. `backend.ExtractChatText(raw)` SHALL handle the two shapes a chat event's `Message` can take — a plain JSON string (delta) or a `{ content: [{type, text}, ...] }` object (final). `backend.ExtractChatThinking(raw)` SHALL return the concatenated `type:"thinking"` blocks from a final event.
 
 #### Scenario: Extract handles delta and final shapes
 - **WHEN** `backend.ExtractChatText(raw)` receives a plain JSON string (delta) or a `{ content: [{type, text}, ...] }` object (final)
-- **THEN** it returns the visible body for both shapes, so the TUI chat view and `send`'s `replyCollector` agree
+- **THEN** it returns the visible body for both shapes
+- **AND** it is used by the TUI's chat view (`internal/tui/events.go`) and by `app/send.go`'s `replyCollector`, so both paths agree on what the visible body is
 
 #### Scenario: Send ignores thinking blocks
 - **GIVEN** a final event containing `type:"thinking"` blocks
 - **WHEN** `Send` extracts the reply
-- **THEN** it ignores the thinking blocks, because the contract is the assistant's reply on stdout, not the deliberation
-- **AND** only the TUI consumes `backend.ExtractChatThinking(raw)`
+- **THEN** it ignores the thinking blocks, because the contract for `--connection X --agent Y "msg"` is "the assistant's reply on stdout", not the deliberation that led to it
+- **AND** currently only the TUI consumes `backend.ExtractChatThinking(raw)`
+
+> **Detail:** If a backend ever changes the wire shape, both consumers update together — the parser is the single seam.
 
 ### Requirement: One-shot non-goals
 
 `Send` SHALL deliberately omit the following TUI-only behaviours:
 
-- **Slash-command parsing.** A message body of `/help` SHALL be sent verbatim to the agent; the TUI's command dispatcher is intentionally not on this path. Scripts that want a command's effect should call the corresponding RPC directly rather than typing it as chat input.
-- **Skill catalog injection.** The TUI sends `Skills` in `ChatSendParams` so the gateway can advertise local skills to the model; `Send` SHALL omit it. Skills are a TUI-discovery concept (slash-command activation, mid-message expansion); revisit if scripted workflows ever want `lucinate send … "/review the diff"` to expand the same way.
-- **Auth recovery modals.** The TUI routes `token-mismatch` / `401` into modal flows; `Send` SHALL let them bubble. Scripts that need to bootstrap auth should run `lucinate` once interactively and let the TUI's auth flow seed the secrets store.
+- **Slash-command parsing.** A message body of `/help` SHALL be sent verbatim to the agent.
+- **Skill catalog injection.** `Send` SHALL omit `Skills` from `ChatSendParams`.
+- **Auth recovery modals.** `Send` SHALL let `token-mismatch` / `401` errors bubble.
 
 #### Scenario: Slash command sent verbatim
 - **WHEN** a message body of `/help` is sent through `Send`
-- **THEN** it is delivered verbatim to the agent, with no command dispatch
+- **THEN** it is delivered verbatim to the agent, with no command dispatch — the TUI's command dispatcher is intentionally not on this path
+
+> **Detail:** Scripts that want a command's effect should call the corresponding RPC directly rather than typing it as chat input.
 
 #### Scenario: Skills omitted from ChatSendParams
 - **WHEN** `Send` builds `ChatSendParams`
-- **THEN** it omits `Skills`, unlike the TUI
+- **THEN** it omits `Skills`, unlike the TUI, which sends them so the gateway can advertise local skills to the model
+
+> **Detail:** Skills are a TUI-discovery concept (slash-command activation, mid-message expansion); revisit if scripted workflows ever want `lucinate send … "/review the diff"` to expand the same way.
 
 #### Scenario: Auth errors bubble instead of opening a modal
 - **WHEN** a `token-mismatch` or `401` auth error occurs during `Send`
-- **THEN** it bubbles up as a normal error rather than opening an auth-recovery modal
+- **THEN** it bubbles up as a normal error rather than opening an auth-recovery modal (the TUI routes these into modal flows)
+
+> **Detail:** Scripts that need to bootstrap auth should run `lucinate` once interactively and let the TUI's auth flow seed the secrets store.
 
