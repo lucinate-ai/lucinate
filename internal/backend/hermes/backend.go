@@ -1356,6 +1356,7 @@ func firstLine(s string) string {
 func (b *Backend) Capabilities() backend.Capabilities {
 	return backend.Capabilities{
 		GatewayStatus:   true,
+		Rooms:           true,
 		SessionUsage:    true,
 		SessionCompact:  true,
 		AuthRecovery:    backend.AuthRecoveryAPIKey,
