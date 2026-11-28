@@ -6,6 +6,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/textinput"
@@ -166,6 +167,14 @@ type selectModel struct {
 	// create and confirm-delete substates because only one is active at
 	// a time.
 	body viewport.Model
+
+	// syncing is true while we wait for the gateway to reflect a recent
+	// create/delete in its agent index. The form remains visible with a
+	// spinner line, and ListAgents is retried until the operation takes
+	// effect or the retries are exhausted.
+	syncing  bool
+	syncName string
+	syncOp   string // "created" or "deleted"
 }
 
 // agentsLoadedMsg is sent when agents are fetched from the gateway.
@@ -244,6 +253,43 @@ func newSelectModel(b backend.Backend, hideHints, showConnections bool, activeCo
 
 func (m selectModel) loadAgents() tea.Cmd {
 	return func() tea.Msg {
+		result, err := m.backend.ListAgents(context.Background())
+		return agentsLoadedMsg{result: result, err: err}
+	}
+}
+
+// waitForSync retries ListAgents after a create or delete operation
+// until the gateway's agent index reflects the change, or the retries
+// are exhausted. created=true waits for name/id to appear in the
+// list; created=false waits for id to disappear.
+func (m selectModel) waitForSync(name, id string, created bool) tea.Cmd {
+	return func() tea.Msg {
+		for attempt := 0; attempt < 10; attempt++ {
+			time.Sleep(time.Duration(100*(attempt+1)) * time.Millisecond)
+			result, err := m.backend.ListAgents(context.Background())
+			if err != nil {
+				continue
+			}
+			if created {
+				for _, a := range result.Agents {
+					if a.ID == name || a.Name == name {
+						return agentsLoadedMsg{result: result, err: nil}
+					}
+				}
+			} else {
+				found := false
+				for _, a := range result.Agents {
+					if a.ID == id || a.Name == name {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return agentsLoadedMsg{result: result, err: nil}
+				}
+			}
+		}
+		// Exhausted retries; do one final load regardless.
 		result, err := m.backend.ListAgents(context.Background())
 		return agentsLoadedMsg{result: result, err: err}
 	}
@@ -399,6 +445,22 @@ func (m selectModel) Update(msg tea.Msg) (selectModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case agentsLoadedMsg:
 		m.loading = false
+		if m.syncing {
+			m.syncing = false
+			m.syncName = ""
+			m.syncOp = ""
+			// Clean up delete/confirm form state left behind by the
+			// sync so the next time the user enters the confirm
+			// substate it starts fresh.
+			if m.subState != subStateList {
+				m.subState = subStateList
+			}
+			m.pendingDeleteID = ""
+			m.pendingDeleteName = ""
+			m.deleting = false
+			m.deleteErr = nil
+			m.keepFiles = true
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -475,9 +537,10 @@ func (m selectModel) Update(msg tea.Msg) (selectModel, tea.Cmd) {
 			return m, nil
 		}
 		m.newAgentID = msg.name
-		m.subState = subStateList
-		m.loading = true
-		return m, m.loadAgents()
+		m.syncing = true
+		m.syncName = msg.name
+		m.syncOp = "created"
+		return m, m.waitForSync(msg.name, "", true)
 
 	case agentDeletedMsg:
 		if msg.err != nil {
@@ -489,14 +552,11 @@ func (m selectModel) Update(msg tea.Msg) (selectModel, tea.Cmd) {
 			m.deleteErr = msg.err
 			return m, nil
 		}
-		m.subState = subStateList
-		m.pendingDeleteID = ""
-		m.pendingDeleteName = ""
 		m.deleting = false
-		m.deleteErr = nil
-		m.keepFiles = true
-		m.loading = true
-		return m, m.loadAgents()
+		m.syncing = true
+		m.syncName = m.pendingDeleteName
+		m.syncOp = "deleted"
+		return m, m.waitForSync(m.pendingDeleteName, m.pendingDeleteID, false)
 
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
@@ -910,7 +970,9 @@ func (m selectModel) viewCreateForm() string {
 	}
 
 	var footer strings.Builder
-	if m.creating {
+	if m.syncing && m.syncOp == "created" {
+		footer.WriteString(statusStyle.Render(fmt.Sprintf("  Syncing '%s' with gateway...", m.syncName)))
+	} else if m.creating {
 		footer.WriteString(statusStyle.Render("  Creating agent..."))
 	} else if m.createErr != nil {
 		footer.WriteString(errorStyle.Render(fmt.Sprintf("  Error: %v", m.createErr)))
@@ -990,6 +1052,8 @@ func (m selectModel) viewConfirmDelete() string {
 
 	var footer strings.Builder
 	switch {
+	case m.syncing && m.syncOp == "deleted":
+		footer.WriteString(statusStyle.Render(fmt.Sprintf("  Syncing '%s' with gateway...", m.syncName)))
 	case m.deleting:
 		footer.WriteString(statusStyle.Render("  Deleting..."))
 	case m.deleteErr != nil:
