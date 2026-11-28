@@ -530,22 +530,12 @@ func TestConnectionsModel_EditFlow(t *testing.T) {
 	}
 }
 
-func TestConnectionsModel_DisableExitKeysUnbindsListQuit(t *testing.T) {
-	// With DisableExitKeys=false the bubbles list still binds q/esc to
-	// Quit and ctrl+c to ForceQuit, and the help footer renders
-	// "q quit". Embedded hosts that can't be dismissed by terminating
-	// the process need both shortcuts and the hint gone.
-	on := newConnectionsModel(&config.Connections{}, false, true)
-	if on.list.KeyMap.Quit.Enabled() {
-		t.Error("DisableExitKeys=true should unbind list Quit (q/esc)")
-	}
-	if on.list.KeyMap.ForceQuit.Enabled() {
-		t.Error("DisableExitKeys=true should unbind list ForceQuit (ctrl+c)")
-	}
-
-	off := newConnectionsModel(&config.Connections{}, false, false)
-	if !off.list.KeyMap.Quit.Enabled() {
-		t.Error("DisableExitKeys=false should keep the default Quit binding for the CLI")
+// Only q quits from the connections list, and only when the host allows
+// exit keys; esc is "back" and ctrl+c belongs to AppModel.
+func TestConnectionsModel_ListQuitIsQOnly(t *testing.T) {
+	for _, disable := range []bool{false, true} {
+		m := newConnectionsModel(&config.Connections{}, false, disable)
+		assertListQuit(t, m.list, disable)
 	}
 }
 

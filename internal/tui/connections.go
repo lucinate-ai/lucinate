@@ -203,18 +203,12 @@ func newConnectionsModel(store *config.Connections, hideHints, disableExitKeys b
 	l := list.New(nil, connectionDelegate{}, 0, 0)
 	l.Title = "Connections"
 	l.SetShowStatusBar(false)
-	l.SetShowHelp(!hideHints)
+	// The view renders its own hint line from Actions(), so the widget
+	// footer is always off; bindListQuit sets the quit key.
+	l.SetShowHelp(false)
 	l.Styles.Title = headerStyle
 	l.SetFilteringEnabled(false)
-	if disableExitKeys {
-		// The bubbles list's default Quit binding catches q / esc and
-		// emits tea.Quit; ForceQuit catches ctrl+c. Embedders whose
-		// host can't be dismissed by terminating the process get
-		// neither shortcut, and the rendered "q quit" footer hint
-		// disappears with the binding.
-		l.KeyMap.Quit.Unbind()
-		l.KeyMap.ForceQuit.Unbind()
-	}
+	bindListQuit(&l, disableExitKeys)
 	return connectionsModel{
 		store:     store,
 		list:      l,
@@ -802,7 +796,7 @@ func (m connectionsModel) viewList() string {
 		b.WriteString("\n")
 	}
 	if !m.hideHints {
-		b.WriteString(helpStyle.Render(renderActionHints(m.Actions())))
+		b.WriteString(helpStyle.Render(renderActionHints(withListQuitHint(m.Actions(), m.list))))
 	}
 	return b.String()
 }

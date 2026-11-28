@@ -122,7 +122,7 @@ model come with it.
 | `Enter` | Select agent |
 | `n` | Create a new agent |
 | `d` | Delete the highlighted agent (type-to-confirm) |
-| `Ctrl+C` | Quit |
+| `q` / `Ctrl+C` | Quit |
 
 ### 4. Chat
 
@@ -135,7 +135,7 @@ model come with it.
 | `PgUp` / `PgDn` | Scroll chat history |
 | `Tab` | Show slash-command menu, extend to common prefix, then cycle |
 | `Shift+Tab` | Cycle backward through matches |
-| `Esc` | Back to agent list |
+| `Esc` | Cancel the in-progress response; with nothing in flight, back to the agent list |
 | `Ctrl+C` | Quit |
 
 The mouse works too: **wheel scrolls the history**, and **click-drag selects

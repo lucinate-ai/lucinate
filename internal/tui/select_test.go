@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lucinate-ai/lucinate/internal/backend"
+	"github.com/lucinate-ai/lucinate/internal/config"
 )
 
 // loadAgents seeds the picker with a set of agents via agentsLoadedMsg,
@@ -1344,5 +1345,69 @@ func TestSelectModel_AutoPickName_OneShot(t *testing.T) {
 	// nor the (now-cleared) override should fire.
 	if m.selected {
 		t.Error("autoPickName should be one-shot; second load must not re-pick")
+	}
+}
+
+// q quits from the agent picker on the CLI, as it did before the hint line
+// replaced the widget footer; v and esc never quit, and a host that
+// disables exit keys gets no quit key at all.
+func TestSelectModel_QuitIsQOnly(t *testing.T) {
+	for _, disable := range []bool{false, true} {
+		m := newSelectModel(nil, false, false, nil, disable, "")
+		assertListQuit(t, m.list, disable)
+		m.loading = false
+		m.allowAgentManagement = true
+		for _, k := range []tea.KeyPressMsg{{Code: 'v', Text: "v"}, {Code: tea.KeyEscape}} {
+			_, cmd := m.Update(k)
+			if cmd != nil {
+				if _, quit := cmd().(tea.QuitMsg); quit {
+					t.Fatalf("disableExitKeys=%v: pressing %q emitted tea.Quit", disable, k.String())
+				}
+			}
+		}
+		_, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+		quit := false
+		if cmd != nil {
+			_, quit = cmd().(tea.QuitMsg)
+		}
+		if quit == disable {
+			t.Errorf("disableExitKeys=%v: q quit = %v", disable, quit)
+		}
+	}
+}
+
+// The hint line says how to quit while q is live, and not while it is off.
+func TestSelectModel_HintAdvertisesQuit(t *testing.T) {
+	m := newSelectModel(nil, false, false, nil, false, "")
+	if hint := ansi.Strip(m.renderHints()); !strings.Contains(hint, "q: quit") {
+		t.Errorf("hint = %q, want q: quit", hint)
+	}
+	m = newSelectModel(nil, false, false, nil, true, "")
+	if hint := ansi.Strip(m.renderHints()); strings.Contains(hint, "quit") {
+		t.Errorf("hint = %q, must not offer quit when exit keys are disabled", hint)
+	}
+}
+
+// TestSelectModel_HintVisibleAt80x24 is the layout regression: with the
+// banner, the list and a wrapped hint line the old h-2 sizing pushed the
+// hint off the bottom of a 24-row terminal.
+func TestSelectModel_HintVisibleAt80x24(t *testing.T) {
+	conn := &config.Connection{ID: "c1", Name: "local", URL: "http://localhost:9119", Type: config.ConnTypeOpenClaw}
+	m := newSelectModel(nil, false, false, conn, false, "")
+	m.allowAgentManagement = true
+	m.showConnections = true
+	m = loadAgents(m, protocol.AgentSummary{ID: "main", Name: "My Agent"}, protocol.AgentSummary{ID: "other", Name: "Other"})
+	m.setSize(80, 24)
+
+	view := m.View()
+	if strings.Contains(view, "v select") || strings.Contains(view, "? more") {
+		t.Errorf("widget footer keys must not be advertised, got:\n%s", view)
+	}
+	if !strings.Contains(view, "n: new agent") {
+		t.Errorf("expected the app-owned action hint, got:\n%s", view)
+	}
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+	if len(lines) > 24 {
+		t.Errorf("view is %d rows at 80x24; hint row is clipped", len(lines))
 	}
 }

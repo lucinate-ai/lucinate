@@ -341,7 +341,8 @@ func (m AppModel) viewActions() []Action {
 // a way out. Suppressed on views with a focused text input (where q is
 // a literal character and the inline "q: quit" hint would mislead) so
 // it tracks the same screens the q shortcut quits on. The CLI leaves
-// hostDrivenExit false and keeps bubbles' own quit footer instead.
+// hostDrivenExit false; its list screens advertise q in their hint line
+// (withListQuitHint) instead.
 func (m AppModel) withExitAction(actions []Action) []Action {
 	if !m.hostDrivenExit() || m.computeWantsInput() {
 		return actions
@@ -444,6 +445,10 @@ func (m AppModel) computeWantsInput() bool {
 		// focuses the list's fuzzy-filter query. Either means a typed
 		// key (including `q`) is text, not a navigation shortcut.
 		return m.selectModel.subState == subStateCreate || m.selectModel.filtering()
+	case viewSessions:
+		return m.sessionsModel.filtering()
+	case viewModelPicker:
+		return m.modelPicker.filtering()
 	case viewConnections:
 		return m.connectionsModel.wantsInput()
 	case viewConnecting:
@@ -1270,6 +1275,9 @@ func (m AppModel) View() tea.View {
 		v = tea.NewView(m.selectModel.View())
 	case viewChat:
 		v = tea.NewView(m.chatModel.View())
+		// Place the terminal's cursor on the composer. A nil cursor hides
+		// it, which is what every other view wants.
+		v.Cursor = m.chatModel.Cursor()
 	case viewSessions:
 		v = tea.NewView(m.sessionsModel.View())
 	case viewConfig:
