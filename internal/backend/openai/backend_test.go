@@ -1224,3 +1224,59 @@ func TestBackend_ChatSendIdleStreamEmitsError(t *testing.T) {
 		t.Errorf("error = %q, want the idle message", ev.ErrorMessage)
 	}
 }
+
+// Some OpenAI-compatible servers and proxies label a valid stream with a
+// Content-Type other than text/event-stream. The label alone must not fail
+// the run: only a body that yields no data frame is an error.
+func TestBackend_ChatSendAcceptsAMislabelledStream(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	b := newBackend(t, srv)
+	if err := b.CreateAgent(context.Background(), backend.CreateAgentParams{Name: "a", Model: "m"}); err != nil {
+		t.Fatalf("CreateAgent: %v", err)
+	}
+	if _, err := b.ChatSend(context.Background(), "a", backend.ChatSendParams{Message: "hi", IdempotencyKey: "idem"}); err != nil {
+		t.Fatalf("ChatSend: %v", err)
+	}
+
+	for {
+		ev := parseChat(t, drainEvent(t, b.Events()))
+		if ev.State == "delta" {
+			continue
+		}
+		if ev.State != "final" {
+			t.Fatalf("state = %q (error = %q), want final", ev.State, ev.ErrorMessage)
+		}
+		return
+	}
+}
+
+// /compact against an endpoint that answers with a web page fails naming
+// the content type, and leaves the history to retry.
+func TestBackend_SessionCompact_NonEventStreamRejected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("<html>portal</html>"))
+	}))
+	defer srv.Close()
+
+	b := newBackend(t, srv)
+	_ = b.CreateAgent(context.Background(), backend.CreateAgentParams{Name: "a", Model: "m"})
+	for i := 0; i < compactMinHistory; i++ {
+		_ = b.store.AppendMessage("a", Message{Role: "user", Content: fmt.Sprintf("msg-%d", i)})
+	}
+	err := b.SessionCompact(context.Background(), "a")
+	if err == nil || !strings.Contains(err.Error(), "text/html") || !strings.Contains(err.Error(), "portal") {
+		t.Fatalf("err = %v, want the content type and first bytes named", err)
+	}
+	msgs, _ := b.store.LoadHistory("a", 0)
+	if len(msgs) != compactMinHistory {
+		t.Errorf("history has %d messages after a failed compact, want %d", len(msgs), compactMinHistory)
+	}
+}

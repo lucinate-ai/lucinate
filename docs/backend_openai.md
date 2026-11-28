@@ -93,18 +93,19 @@ stream parser only understands `data:` lines, so before the guard existed such a
 response produced zero deltas, a clean EOF, and an empty `final` event — a blank
 success with no assistant turn in `history.jsonl` and nothing in the log.
 
-Two checks now stand between `200` and `final`:
+The body is scanned whatever its `Content-Type`, and a body that yields no
+parseable JSON frame fails the run. When the `Content-Type` is not
+`text/event-stream`, the error names it together with the first bytes of the
+body (enough to recognise an HTML page); otherwise it says the stream carried
+no data frames.
 
-- a non-empty `Content-Type` that is not `text/event-stream` fails the run with
-  the offending type and the first bytes of the body (enough to recognise an
-  HTML page), and
-- a stream that yields no parseable JSON frame at all fails with "no data
-  frames".
-
-The frame counter, not the final text, is the test: a finish-only chunk proves
+The label alone is deliberately not the test. Some compatible servers and
+proxies send a valid stream under another `Content-Type`, and rejecting on the
+header would break them for no gain: the frame count already separates a web
+page from a reply. Nor is the final text the test: a finish-only chunk proves
 the endpoint spoke the protocol, so an empty answer stays a legitimate empty
-answer rather than an error. The same two checks guard `/compact`'s
-summarisation call, which streams through the same path.
+answer rather than an error. The same check guards `/compact`'s summarisation
+call, which streams through the same path.
 
 ## Bounded waits
 
@@ -112,9 +113,11 @@ Streaming cannot carry a whole-request deadline — a long answer is legitimatel
 long — so the bounds are placed at the two points where silence is always a
 fault:
 
-- `httpcommon.ResponseHeaderTimeout` (60 s) bounds the wait for response
+- `httpcommon.ResponseHeaderTimeout` (5 min) bounds the wait for response
   headers, so a server that accepts the TCP connection and never answers fails
-  visibly;
+  visibly. Ollama and vLLM send no headers until a cold model has loaded, so a
+  tighter bound (an earlier draft used 60 s) would fail a large model's first
+  request;
 - `streamIdleTimeout` (5 min, reset by every frame) cancels a run that goes
   quiet and reports "the endpoint sent nothing for 5m0s". The bound is generous
   on purpose: a local server loading a large model can be silent for minutes

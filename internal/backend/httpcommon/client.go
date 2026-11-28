@@ -20,9 +20,11 @@ import (
 
 // ResponseHeaderTimeout bounds the wait for response headers. A server
 // that accepts the TCP connection and then says nothing would otherwise
-// hold the caller forever; 60s is long enough for a slow model to start
-// streaming, short enough that a misconfigured base URL fails visibly.
-const ResponseHeaderTimeout = 60 * time.Second
+// hold the caller forever. Local servers such as Ollama and vLLM send no
+// headers until a cold model has loaded, which can take minutes for a
+// large model, so the bound matches the stream idle bound rather than
+// assuming a warm endpoint.
+const ResponseHeaderTimeout = 5 * time.Minute
 
 // Client is a thin Bearer-token HTTP client scoped to a base URL. The
 // API key is mutable so auth-recovery flows (the TUI's API-key modal)

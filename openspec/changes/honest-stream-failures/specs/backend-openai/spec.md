@@ -2,11 +2,12 @@
 
 ### Requirement: A successful status is not a successful reply
 
-A `200` response whose body is not an event stream SHALL fail the run with an error event naming
-the content type and the first bytes of the body, instead of emitting an empty final. A response
-that claims to be an event stream but yields no parseable data frame SHALL likewise fail, naming
-that fact. An empty answer that does speak the protocol (a finish-only chunk, a `[DONE]`) SHALL
-remain a success.
+A `200` response whose body yields no parseable data frame SHALL fail the run with an error
+event instead of emitting an empty final. When the response's `Content-Type` is not
+`text/event-stream`, the error SHALL name the content type and the first bytes of the body;
+otherwise it SHALL state that no data frames arrived. The `Content-Type` alone SHALL NOT fail a
+body that does carry data frames. An empty answer that speaks the protocol (a finish-only chunk,
+a `[DONE]`) SHALL remain a success.
 
 #### Scenario: An HTML page instead of a stream
 
@@ -22,6 +23,14 @@ remain a success.
 - **WHEN** the endpoint replies `200` with `Content-Type: text/event-stream` and the body carries
   no parseable data frame
 - **THEN** the run emits a `state="error"` chat event stating that no data frames arrived
+
+#### Scenario: A valid stream under another content type
+
+- **GIVEN** an OpenAI-compatible connection
+- **WHEN** the endpoint replies `200` with `Content-Type: application/octet-stream` and a body of
+  well-formed data frames
+- **THEN** the run completes with a `final` event carrying the streamed text
+- **AND** no error is raised
 
 #### Scenario: A protocol-speaking empty answer
 
@@ -40,8 +49,9 @@ remain a success.
 ### Requirement: The wait for response headers is bounded
 
 The HTTP transport SHALL bound the wait for response headers with
-`httpcommon.ResponseHeaderTimeout` (60 s), because a server that accepts the connection and then
-says nothing is otherwise indistinguishable from a slow answer.
+`httpcommon.ResponseHeaderTimeout` (5 minutes), because a server that accepts the connection and
+then says nothing is otherwise indistinguishable from a slow answer. The bound SHALL be long
+enough for a local server to load a cold model before it sends headers.
 
 #### Scenario: Headers never arrive
 

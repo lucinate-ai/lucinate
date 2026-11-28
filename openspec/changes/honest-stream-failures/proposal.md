@@ -17,11 +17,11 @@ A row should state what really happened; a blank success and a hang both break t
 
 ## What Changes
 
-- **A non-stream `200` fails with evidence.** A non-empty `Content-Type` that is not
-  `text/event-stream` fails the run with the type and the first bytes; a stream with no
-  parseable frame fails with "no data frames". `/compact`'s summarisation call gets the same
-  guard.
-- **Silence is bounded.** `ResponseHeaderTimeout` (60 s) bounds the wait for headers, and
+- **A non-stream `200` fails with evidence.** A body that yields no parseable data frame fails
+  the run. When its `Content-Type` is not `text/event-stream` the error names the type and the
+  first bytes; otherwise it says no data frames arrived. A valid stream under an unusual
+  `Content-Type` still succeeds. `/compact`'s summarisation call gets the same guard.
+- **Silence is bounded.** `ResponseHeaderTimeout` (5 minutes) bounds the wait for headers, and
   `streamIdleTimeout` (5 minutes, reset per frame) cancels a run that goes quiet and says so.
   Both apply to every OpenAI-compatible connection.
 - **The CLI has an outer bound and a real cancel.** `send` and `ask` take `--timeout` (default

@@ -378,20 +378,15 @@ func (b *Backend) runStream(ctx context.Context, runID, sessionKey, model string
 	}
 
 	// A 200 is not an answer by itself: proxies, captive portals and a
-	// base URL that points at a web page all reply 200. Without this
-	// check the run would end on an empty final and the user would see
-	// a blank success with nothing in the transcript.
-	if ct := strings.TrimSpace(resp.Header.Get("Content-Type")); ct != "" && !strings.Contains(strings.ToLower(ct), "text/event-stream") {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		b.emitter.EmitChatError(runID, sessionKey, fmt.Sprintf(
-			"the endpoint answered with %q instead of an event stream (first bytes: %q); check the connection's base URL",
-			ct, strings.TrimSpace(string(raw))))
-		return
-	}
+	// base URL that points at a web page all reply 200. The body is
+	// scanned whatever its Content-Type (some compatible servers label
+	// a valid stream oddly); a body that yields no data frame is the
+	// failure, reported with the type and the first bytes as evidence.
+	stream := &headReader{r: resp.Body}
 
 	var assistant strings.Builder
 	frames := 0
-	scanErr := httpcommon.ScanSSE(resp.Body, func(payload string) bool {
+	scanErr := httpcommon.ScanSSE(stream, func(payload string) bool {
 		idle.Reset(streamIdleTimeout)
 		if payload == "[DONE]" {
 			return true
@@ -424,7 +419,7 @@ func (b *Backend) runStream(ctx context.Context, runID, sessionKey, model string
 		return
 	}
 	if frames == 0 {
-		b.emitter.EmitChatError(runID, sessionKey, "the endpoint returned an event stream with no data frames; check the connection's base URL")
+		b.emitter.EmitChatError(runID, sessionKey, noFramesError(resp.Header.Get("Content-Type"), stream.head))
 		return
 	}
 
@@ -745,14 +740,11 @@ func (b *Backend) summarise(ctx context.Context, model string, older []Message) 
 		return "", fmt.Errorf("compact: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 
-	if ct := strings.TrimSpace(resp.Header.Get("Content-Type")); ct != "" && !strings.Contains(strings.ToLower(ct), "text/event-stream") {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return "", fmt.Errorf("compact: the endpoint answered with %q instead of an event stream (first bytes: %q)", ct, strings.TrimSpace(string(raw)))
-	}
+	stream := &headReader{r: resp.Body}
 
 	var summary strings.Builder
 	frames := 0
-	scanErr := httpcommon.ScanSSE(resp.Body, func(payload string) bool {
+	scanErr := httpcommon.ScanSSE(stream, func(payload string) bool {
 		if payload == "[DONE]" {
 			return true
 		}
@@ -771,7 +763,7 @@ func (b *Backend) summarise(ctx context.Context, model string, older []Message) 
 		return "", fmt.Errorf("compact: %w", scanErr)
 	}
 	if frames == 0 {
-		return "", fmt.Errorf("compact: the endpoint returned an event stream with no data frames")
+		return "", fmt.Errorf("compact: %s", noFramesError(resp.Header.Get("Content-Type"), stream.head))
 	}
 	return summary.String(), nil
 }
@@ -869,4 +861,35 @@ func removeFile(dir, name string) error {
 		return err
 	}
 	return nil
+}
+
+// headBytes is how much of a response body headReader keeps as evidence.
+const headBytes = 512
+
+// headReader passes reads through and keeps the first headBytes, so a
+// response that turns out not to be an event stream can be reported with
+// what it actually said.
+type headReader struct {
+	r    io.Reader
+	head []byte
+}
+
+func (h *headReader) Read(p []byte) (int, error) {
+	n, err := h.r.Read(p)
+	if room := headBytes - len(h.head); room > 0 && n > 0 {
+		h.head = append(h.head, p[:min(n, room)]...)
+	}
+	return n, err
+}
+
+// noFramesError describes a response that produced no data frame. A
+// Content-Type that is not an event stream is named with the first bytes
+// of the body; otherwise the stream was simply empty.
+func noFramesError(contentType string, head []byte) string {
+	ct := strings.TrimSpace(contentType)
+	if ct != "" && !strings.Contains(strings.ToLower(ct), "text/event-stream") {
+		return fmt.Sprintf("the endpoint answered with %q instead of an event stream (first bytes: %q); check the connection's base URL",
+			ct, strings.TrimSpace(string(head)))
+	}
+	return "the endpoint returned an event stream with no data frames; check the connection's base URL"
 }
