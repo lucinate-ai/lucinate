@@ -51,8 +51,9 @@ be shown.
 ### Requirement: Built-in slash command catalogue
 
 The system SHALL provide the following built-in slash commands. Backend-only commands
-(marked **OpenClaw only**) SHALL render a "not available on this connection" system message
-on connections that do not support them (see the `connections` spec — capability negotiation).
+(marked **OpenClaw only** or **Hermes only**) SHALL render a "not available on this connection"
+system message on connections that do not support them (see the `connections` spec — capability
+negotiation).
 
 | Command | What it does |
 |---|---|
@@ -86,6 +87,7 @@ on connections that do not support them (see the `connections` spec — capabili
 | `/record on` | Begin streaming canonical conversation messages to a transcript file |
 | `/record off` | Stop the active recording and report the file path |
 | `/reset` | Delete the session and start fresh — see the `sessions` spec |
+| `/rooms` | Open the rooms view — Hermes hosted group chats with Hermes profiles — see the `rooms` spec — **Hermes only** |
 | `/routine <name>` | Activate a stored routine in the current session — see the `routines` spec |
 | `/routines` | Open the routines manager (list/view/edit/delete) — see the `routines` spec |
 | `/sessions` | Open the session browser — see the `sessions` spec |
@@ -100,6 +102,12 @@ on connections that do not support them (see the `connections` spec — capabili
 - **GIVEN** a connection that does not support cron jobs
 - **WHEN** the user submits `/crons`, `/cron <name>`, `/stats`, or `/think`
 - **THEN** a "not available on this connection" system message is rendered
+
+#### Scenario: /rooms on a non-Hermes connection
+- **GIVEN** an OpenClaw or OpenAI-compatible connection
+- **WHEN** the user submits `/rooms`
+- **THEN** a "not available on this connection" system message names the Hermes requirement
+- **AND** no gateway socket is dialled
 
 #### Scenario: Alias resolves to canonical command
 - **WHEN** the user submits `/config`
