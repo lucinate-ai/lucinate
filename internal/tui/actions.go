@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"charm.land/bubbles/v2/list"
 	"fmt"
 	"strings"
 
@@ -64,8 +65,8 @@ func renderActionHints(actions []Action) string {
 // renderHintLine renders the app-owned action hint as one dim block,
 // word-wrapped to the view width so every action stays readable on a
 // narrow terminal. Views render this instead of the bubbles list's own
-// footer: that footer advertised the widget's `v select` / `? more` keys,
-// which fire at best nothing here (Quit is unbound) and at worst a quit.
+// footer, which advertised the widget's keys rather than the view's
+// actions.
 func renderHintLine(actions []Action, width int) string {
 	hint := renderActionHints(actions)
 	if hint == "" {
@@ -118,4 +119,33 @@ func actionsEqual(a, b []Action) bool {
 		}
 	}
 	return true
+}
+
+// bindListQuit sets a navigation list's quit keys. Only `q` quits, because
+// esc means "back" on every screen; ctrl+c is handled by AppModel before
+// any list sees it. A host that disables exit keys gets no quit binding at
+// all, which also stops bubbles re-enabling it after a filter closes.
+func bindListQuit(l *list.Model, disableExitKeys bool) {
+	l.KeyMap.ForceQuit.Unbind()
+	if disableExitKeys {
+		l.DisableQuitKeybindings()
+		l.KeyMap.Quit.Unbind()
+		return
+	}
+	l.KeyMap.Quit.SetKeys("q")
+	l.KeyMap.Quit.SetHelp("q", "quit")
+}
+
+// withListQuitHint adds "q: quit" to a list screen's hint line while the
+// list's quit key is live (it is off while a filter has the keys, and on
+// hosts that disable exit keys). The view's Actions() stay unchanged, so
+// an embedder rendering them as controls gets its quit action from
+// AppModel as before.
+func withListQuitHint(actions []Action, l list.Model) []Action {
+	if !l.KeyMap.Quit.Enabled() || len(l.KeyMap.Quit.Keys()) == 0 {
+		return actions
+	}
+	out := make([]Action, 0, len(actions)+1)
+	out = append(out, actions...)
+	return append(out, Action{ID: "quit", Label: "Quit", Key: "q"})
 }

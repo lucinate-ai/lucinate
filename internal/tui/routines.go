@@ -158,13 +158,11 @@ func newRoutinesModel(hideHints bool, disableExitKeys bool) routinesModel {
 	l := list.New(nil, routineDelegate{}, 0, 0)
 	l.Title = "Routines"
 	l.SetShowStatusBar(false)
-	// App-owned hint line (see viewList); the widget footer advertised
-	// bubbles' `v` Quit key as "select".
+	// App-owned hint line (see viewList) instead of the widget footer.
 	l.SetShowHelp(false)
 	l.Styles.Title = headerStyle
 	l.SetFilteringEnabled(false)
-	l.KeyMap.Quit.Unbind()
-	l.KeyMap.ForceQuit.Unbind()
+	bindListQuit(&l, disableExitKeys)
 	return routinesModel{
 		list:            l,
 		subset:          routinesSubList,
@@ -926,7 +924,7 @@ func (m routinesModel) viewList() string {
 	}
 	if len(m.routines) == 0 {
 		body := emptyHistoryStyle.Render("No routines yet — press n to create one.")
-		hint := helpStyle.Render(renderActionHints(m.Actions()))
+		hint := helpStyle.Render(renderActionHints(withListQuitHint(m.Actions(), m.list)))
 		return lipgloss.JoinVertical(lipgloss.Left,
 			headerStyle.Width(m.width).Render(" Routines"),
 			body,
@@ -934,7 +932,7 @@ func (m routinesModel) viewList() string {
 	}
 	hint := ""
 	if !m.hideHints {
-		hint = helpStyle.Render(renderActionHints(m.Actions()))
+		hint = helpStyle.Render(renderActionHints(withListQuitHint(m.Actions(), m.list)))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, m.list.View(), hint)
 }

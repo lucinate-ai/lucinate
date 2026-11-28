@@ -168,17 +168,15 @@ func newSessionsModel(b backend.Backend, agentID, agentName, modelID, mainKey st
 	l := list.New(nil, sessionDelegate{}, 0, 0)
 	l.Title = "Sessions"
 	l.SetShowStatusBar(false)
-	// The widget's own footer advertised `v select` (its Quit binding) —
-	// pressing it quit the app. The view renders its own hint line from
-	// Actions() instead, so the footer stays off in every host.
+	// The view renders its own hint line from Actions() instead of the
+	// widget's footer, so the footer stays off in every host.
 	l.SetShowHelp(false)
 	l.Styles.Title = headerStyle
 	// `/` filters by title and preview, matching the vocabulary the rest
 	// of the app advertises for list screens.
 	l.SetFilteringEnabled(true)
 	l.Filter = fuzzyFilter
-	l.KeyMap.Quit.Unbind()
-	l.KeyMap.ForceQuit.Unbind()
+	bindListQuit(&l, disableExitKeys)
 
 	return sessionsModel{
 		list:       l,
@@ -534,7 +532,7 @@ func (m sessionsModel) renderHints() string {
 	if m.filtering() {
 		return renderFilterHint(m.width)
 	}
-	return renderHintLine(m.Actions(), m.width)
+	return renderHintLine(withListQuitHint(m.Actions(), m.list), m.width)
 }
 
 // filtering reports whether the session list's live filter input is

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"charm.land/bubbles/v2/list"
 	"errors"
 	"strings"
 	"testing"
@@ -289,4 +290,22 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// assertListQuit checks a navigation list's quit keys: q only when exit
+// keys are allowed, nothing when they are disabled, never esc, and never
+// a ForceQuit (ctrl+c is AppModel's).
+func assertListQuit(t *testing.T, l list.Model, disableExitKeys bool) {
+	t.Helper()
+	keys := l.KeyMap.Quit.Keys()
+	if disableExitKeys {
+		if len(keys) != 0 || l.KeyMap.Quit.Enabled() {
+			t.Errorf("exit keys disabled: Quit bound to %v (enabled %v), want none", keys, l.KeyMap.Quit.Enabled())
+		}
+	} else if len(keys) != 1 || keys[0] != "q" {
+		t.Errorf("Quit bound to %v, want [q]", keys)
+	}
+	if fk := l.KeyMap.ForceQuit.Keys(); len(fk) != 0 {
+		t.Errorf("ForceQuit bound to %v, want none", fk)
+	}
 }

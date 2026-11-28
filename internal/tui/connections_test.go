@@ -530,19 +530,12 @@ func TestConnectionsModel_EditFlow(t *testing.T) {
 	}
 }
 
-func TestConnectionsModel_ListQuitIsAlwaysUnbound(t *testing.T) {
-	// The bubbles list binds `v` to Quit (help text "select") and ctrl+c
-	// to ForceQuit. `v` read as navigation and quit the whole app, so the
-	// widget binding is off on every screen and in every host; ctrl+c is
-	// handled at the AppModel level, which still honours DisableExitKeys.
+// Only q quits from the connections list, and only when the host allows
+// exit keys; esc is "back" and ctrl+c belongs to AppModel.
+func TestConnectionsModel_ListQuitIsQOnly(t *testing.T) {
 	for _, disable := range []bool{false, true} {
 		m := newConnectionsModel(&config.Connections{}, false, disable)
-		if m.list.KeyMap.Quit.Enabled() {
-			t.Errorf("DisableExitKeys=%v: list Quit should be unbound", disable)
-		}
-		if m.list.KeyMap.ForceQuit.Enabled() {
-			t.Errorf("DisableExitKeys=%v: list ForceQuit should be unbound", disable)
-		}
+		assertListQuit(t, m.list, disable)
 	}
 }
 

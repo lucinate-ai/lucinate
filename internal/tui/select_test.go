@@ -1348,27 +1348,43 @@ func TestSelectModel_AutoPickName_OneShot(t *testing.T) {
 	}
 }
 
-// TestSelectModel_QuitKeysUnbound pins the fix for `v` quitting the whole
-// app from the picker: bubbles' list Quit binding is `v` (help text
-// "select"), so it must be unbound whatever the host, and the rendered
-// footer must not advertise it.
-func TestSelectModel_QuitKeysUnbound(t *testing.T) {
+// q quits from the agent picker on the CLI, as it did before the hint line
+// replaced the widget footer; v and esc never quit, and a host that
+// disables exit keys gets no quit key at all.
+func TestSelectModel_QuitIsQOnly(t *testing.T) {
 	for _, disable := range []bool{false, true} {
 		m := newSelectModel(nil, false, false, nil, disable, "")
-		if keys := m.list.KeyMap.Quit.Keys(); len(keys) != 0 {
-			t.Errorf("disableExitKeys=%v: Quit still bound to %v", disable, keys)
-		}
-		if keys := m.list.KeyMap.ForceQuit.Keys(); len(keys) != 0 {
-			t.Errorf("disableExitKeys=%v: ForceQuit still bound to %v", disable, keys)
-		}
+		assertListQuit(t, m.list, disable)
 		m.loading = false
 		m.allowAgentManagement = true
-		_, cmd := m.Update(tea.KeyPressMsg{Code: 'v'})
-		if cmd != nil {
-			if _, quit := cmd().(tea.QuitMsg); quit {
-				t.Fatalf("disableExitKeys=%v: pressing v emitted tea.Quit", disable)
+		for _, k := range []tea.KeyPressMsg{{Code: 'v', Text: "v"}, {Code: tea.KeyEscape}} {
+			_, cmd := m.Update(k)
+			if cmd != nil {
+				if _, quit := cmd().(tea.QuitMsg); quit {
+					t.Fatalf("disableExitKeys=%v: pressing %q emitted tea.Quit", disable, k.String())
+				}
 			}
 		}
+		_, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+		quit := false
+		if cmd != nil {
+			_, quit = cmd().(tea.QuitMsg)
+		}
+		if quit == disable {
+			t.Errorf("disableExitKeys=%v: q quit = %v", disable, quit)
+		}
+	}
+}
+
+// The hint line says how to quit while q is live, and not while it is off.
+func TestSelectModel_HintAdvertisesQuit(t *testing.T) {
+	m := newSelectModel(nil, false, false, nil, false, "")
+	if hint := ansi.Strip(m.renderHints()); !strings.Contains(hint, "q: quit") {
+		t.Errorf("hint = %q, want q: quit", hint)
+	}
+	m = newSelectModel(nil, false, false, nil, true, "")
+	if hint := ansi.Strip(m.renderHints()); strings.Contains(hint, "quit") {
+		t.Errorf("hint = %q, must not offer quit when exit keys are disabled", hint)
 	}
 }
 

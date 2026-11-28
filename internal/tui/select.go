@@ -212,11 +212,9 @@ func newSelectModel(b backend.Backend, hideHints, showConnections bool, activeCo
 	l := list.New(nil, agentDelegate{}, 0, 0)
 	l.Title = "Select an agent"
 	l.SetShowStatusBar(false)
-	// The bubbles list widget renders its own keyboard-hint footer, and
-	// that footer advertises the widget's Quit binding as "v select" plus
-	// "? more" — a `v` that quit the whole app from this picker. The view
-	// owns its hint line (renderHintLine over Actions()) instead, so the
-	// widget footer is always off.
+	// The bubbles list widget renders its own keyboard-hint footer for the
+	// widget's keys. The view owns its hint line (renderHintLine over
+	// Actions()) instead, so the widget footer is always off.
 	l.SetShowHelp(false)
 	l.Styles.Title = headerStyle
 	// Live filtering lets the user narrow a long agent list by pressing
@@ -233,11 +231,7 @@ func newSelectModel(b backend.Backend, hideHints, showConnections bool, activeCo
 	// longer moves the cursor.
 	l.KeyMap.CursorUp.SetKeys("up")
 	l.KeyMap.CursorUp.SetHelp("↑", "up")
-	// Quit is bound to `v` by bubbles (help text "select"), which read as
-	// navigation and quit the app instead. ctrl+c is handled at the
-	// AppModel level, so unbinding both leaves no key stranded.
-	l.KeyMap.Quit.Unbind()
-	l.KeyMap.ForceQuit.Unbind()
+	bindListQuit(&l, disableExitKeys)
 
 	return selectModel{
 		list:                 l,
@@ -953,7 +947,7 @@ func (m selectModel) renderHints() string {
 	if m.filtering() {
 		return renderFilterHint(m.width)
 	}
-	return renderHintLine(m.Actions(), m.width)
+	return renderHintLine(withListQuitHint(m.Actions(), m.list), m.width)
 }
 
 func (m selectModel) viewCreateForm() string {

@@ -542,17 +542,9 @@ func TestModelPickerViewStates(t *testing.T) {
 	}
 }
 
-// TestModelPicker_QuitKeysUnboundAndArabicPaginator pins the two chrome
-// fixes: bubbles' `v` quit binding is gone, and pagination reads as
-// "3/40" so position survives NO_COLOR.
-func TestModelPicker_QuitKeysUnboundAndArabicPaginator(t *testing.T) {
+func TestModelPicker_QuitIsQOnlyAndArabicPaginator(t *testing.T) {
 	m := newModelPickerModel(newFakeBackend(), "sess-1", "", false, nil, false)
-	if keys := m.list.KeyMap.Quit.Keys(); len(keys) != 0 {
-		t.Errorf("Quit still bound to %v", keys)
-	}
-	if keys := m.list.KeyMap.ForceQuit.Keys(); len(keys) != 0 {
-		t.Errorf("ForceQuit still bound to %v", keys)
-	}
+	assertListQuit(t, m.list, false)
 	if m.list.Paginator.Type != paginator.Arabic {
 		t.Errorf("paginator type = %v, want Arabic", m.list.Paginator.Type)
 	}

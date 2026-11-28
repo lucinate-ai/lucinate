@@ -203,16 +203,12 @@ func newConnectionsModel(store *config.Connections, hideHints, disableExitKeys b
 	l := list.New(nil, connectionDelegate{}, 0, 0)
 	l.Title = "Connections"
 	l.SetShowStatusBar(false)
-	// The widget footer advertised bubbles' Quit binding as "v select" and
-	// "? more"; the view renders its own hint line from Actions(), so the
-	// footer is always off and Quit is always unbound.
+	// The view renders its own hint line from Actions(), so the widget
+	// footer is always off; bindListQuit sets the quit key.
 	l.SetShowHelp(false)
 	l.Styles.Title = headerStyle
 	l.SetFilteringEnabled(false)
-	// ctrl+c is handled at the AppModel level, so unbinding ForceQuit
-	// leaves no key stranded.
-	l.KeyMap.Quit.Unbind()
-	l.KeyMap.ForceQuit.Unbind()
+	bindListQuit(&l, disableExitKeys)
 	return connectionsModel{
 		store:     store,
 		list:      l,
@@ -800,7 +796,7 @@ func (m connectionsModel) viewList() string {
 		b.WriteString("\n")
 	}
 	if !m.hideHints {
-		b.WriteString(helpStyle.Render(renderActionHints(m.Actions())))
+		b.WriteString(helpStyle.Render(renderActionHints(withListQuitHint(m.Actions(), m.list))))
 	}
 	return b.String()
 }

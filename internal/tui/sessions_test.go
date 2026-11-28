@@ -353,16 +353,9 @@ func TestSessionsSelecting_ViewRendersLoading(t *testing.T) {
 	}
 }
 
-// TestSessionsModel_QuitKeysUnbound pins the fix for `v` quitting the app
-// from the session browser (bubbles binds Quit to "v", labelled "select").
-func TestSessionsModel_QuitKeysUnbound(t *testing.T) {
+func TestSessionsModel_QuitIsQOnly(t *testing.T) {
 	m := newTestSessionsModel()
-	if keys := m.list.KeyMap.Quit.Keys(); len(keys) != 0 {
-		t.Errorf("Quit still bound to %v", keys)
-	}
-	if keys := m.list.KeyMap.ForceQuit.Keys(); len(keys) != 0 {
-		t.Errorf("ForceQuit still bound to %v", keys)
-	}
+	assertListQuit(t, m.list, false)
 	m, _ = m.Update(sessionsLoadedMsg{sessions: []sessionItem{{key: "s1", title: "First", group: "Conversations"}}})
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'v'})
 	if cmd != nil {

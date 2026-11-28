@@ -170,9 +170,9 @@ func newModelPickerModel(b backend.Backend, sessionKey, currentModelID string, h
 	// the very interaction this view exists for.
 	l.SetShowTitle(false)
 	l.SetShowStatusBar(false)
-	// The widget footer advertised `v select` (bubbles' Quit key, which
-	// quit the app) and a second `esc` next to the app's own. The view
-	// renders the hint line from Actions() instead.
+	// The widget footer advertised its own keys, including a second `esc`
+	// next to the app's own. The view renders the hint line from Actions()
+	// instead.
 	l.SetShowHelp(false)
 	l.Styles.Title = headerStyle
 	// Arabic pagination (`3/40`) so a 400-model catalogue keeps its
@@ -182,8 +182,7 @@ func newModelPickerModel(b backend.Backend, sessionKey, currentModelID string, h
 	// other pickers in the codebase, which keep filtering off.
 	l.SetFilteringEnabled(true)
 	l.Filter = fuzzyFilter
-	l.KeyMap.Quit.Unbind()
-	l.KeyMap.ForceQuit.Unbind()
+	bindListQuit(&l, disableExitKeys)
 
 	return modelPickerModel{
 		list:           l,
@@ -416,7 +415,7 @@ func (m modelPickerModel) renderHints() string {
 	if m.filtering() {
 		return renderFilterHint(m.width)
 	}
-	return renderHintLine(m.Actions(), m.width)
+	return renderHintLine(withListQuitHint(m.Actions(), m.list), m.width)
 }
 
 // filtering reports whether the model filter input is focused, so

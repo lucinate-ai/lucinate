@@ -341,7 +341,8 @@ func (m AppModel) viewActions() []Action {
 // a way out. Suppressed on views with a focused text input (where q is
 // a literal character and the inline "q: quit" hint would mislead) so
 // it tracks the same screens the q shortcut quits on. The CLI leaves
-// hostDrivenExit false and keeps bubbles' own quit footer instead.
+// hostDrivenExit false; its list screens advertise q in their hint line
+// (withListQuitHint) instead.
 func (m AppModel) withExitAction(actions []Action) []Action {
 	if !m.hostDrivenExit() || m.computeWantsInput() {
 		return actions

@@ -323,13 +323,11 @@ func newCronsModel(cron backend.CronBackend, filterAgentID, filterLabel string, 
 	l := list.New(nil, cronDelegate{}, 0, 0)
 	l.Title = "Cron"
 	l.SetShowStatusBar(false)
-	// App-owned hint line (see viewList); the widget footer advertised
-	// bubbles' `v` Quit key as "select".
+	// App-owned hint line (see viewList) instead of the widget footer.
 	l.SetShowHelp(false)
 	l.Styles.Title = headerStyle
 	l.SetFilteringEnabled(false)
-	l.KeyMap.Quit.Unbind()
-	l.KeyMap.ForceQuit.Unbind()
+	bindListQuit(&l, disableExitKeys)
 
 	return cronsModel{
 		list:          l,
@@ -1544,7 +1542,7 @@ func (m cronsModel) viewList() string {
 	}
 	hints := ""
 	if !m.hideHints {
-		hints = helpStyle.Render(renderActionHints(m.Actions()))
+		hints = helpStyle.Render(renderActionHints(withListQuitHint(m.Actions(), m.list)))
 	}
 	if m.err != nil {
 		var b strings.Builder
