@@ -9,9 +9,9 @@ client drops it — `sessionListEntry` (`internal/backend/hermes/backend.go:519`
 field — so the session browser shows rooms, cron runs, subagent sessions and terminal sessions as
 one undifferentiated list of titles and previews.
 
-That matters now that rooms are the product surface on this branch: a room's session is a Hermes
-session with its own source, and the owner cannot tell a room transcript from a CLI conversation in
-the browser, nor narrow the list to one kind of work.
+That matters once several surfaces create sessions on one gateway (rooms, cron runs, the
+terminal): the owner cannot tell one kind of session from another in the browser, nor narrow the
+list to one kind of work.
 
 ## What changes
 
