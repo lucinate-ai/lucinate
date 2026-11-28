@@ -98,7 +98,9 @@ if [ "$ECHO_LEG" -eq 1 ]; then
         kill "$(cat "$ECHO_PID_FILE")" 2>/dev/null || true
     fi
     ECHO_BIN="$HERMES_DIR/echomodel.bin"
-    CGO_ENABLED=0 go build -o "$ECHO_BIN" "$SCRIPT_DIR/echomodel/"
+    # The sidecar is a Linux container: build for Linux on the host's CPU
+    # architecture, which is what Docker runs natively.
+    CGO_ENABLED=0 GOOS=linux GOARCH="$(go env GOARCH)" go build -o "$ECHO_BIN" "$SCRIPT_DIR/echomodel/"
     ok "echomodel sidecar binary ready ($ECHO_BIN)"
 else
     MODEL_BASE_URL="http://host.docker.internal:11434/v1"
