@@ -1,0 +1,777 @@
+package rooms
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// ── fake gateway ─────────────────────────────────────────────────────────────
+
+// fakeServer is an in-process WS endpoint; the handler owns the upgraded
+// connection. Mirrors the pattern the rpc package's tests use.
+func fakeServer(t *testing.T, handler func(conn *websocket.Conn)) (wsURL string) {
+	t.Helper()
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upgrade: %v", err)
+			return
+		}
+		defer conn.Close()
+		handler(conn)
+	}))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http")
+}
+
+func readReq(t *testing.T, conn *websocket.Conn) (id uint64, method string, params json.RawMessage) {
+	t.Helper()
+	var req struct {
+		ID     uint64          `json:"id"`
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := conn.ReadJSON(&req); err != nil {
+		t.Fatalf("server read: %v", err)
+	}
+	return req.ID, req.Method, req.Params
+}
+
+func respond(t *testing.T, conn *websocket.Conn, id uint64, result any) {
+	t.Helper()
+	if err := conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": id, "result": result}); err != nil {
+		t.Fatalf("server write: %v", err)
+	}
+}
+
+// ── roster validation (server rules: 2-6 local profiles, unique handles) ──────
+
+func member(id, profile, handle string) Member {
+	return Member{MemberID: id, Profile: profile, Handle: handle}
+}
+
+func TestValidateRoster_AcceptsTwoToSixUniqueProfiles(t *testing.T) {
+	cases := map[string][]Member{
+		"two": {member("m1", "matt", "matt"), member("m2", "deepsh", "deepsh")},
+		"six": {
+			member("m1", "a", "a"), member("m2", "b", "b"), member("m3", "c", "c"),
+			member("m4", "d", "d"), member("m5", "e", "e"), member("m6", "f", "f"),
+		},
+	}
+	for name, roster := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := ValidateRoster(roster); err != nil {
+				t.Fatalf("ValidateRoster(%s) = %v, want nil", name, err)
+			}
+		})
+	}
+}
+
+func TestValidateRoster_Rejects(t *testing.T) {
+	cases := map[string]struct {
+		roster []Member
+		want   string
+	}{
+		"one member": {
+			[]Member{member("m1", "matt", "matt")},
+			"between 2 and 6",
+		},
+		"seven members": {
+			[]Member{
+				member("m1", "a", "a"), member("m2", "b", "b"), member("m3", "c", "c"),
+				member("m4", "d", "d"), member("m5", "e", "e"), member("m6", "f", "f"),
+				member("m7", "g", "g"),
+			},
+			"between 2 and 6",
+		},
+		"duplicate profile": {
+			[]Member{member("m1", "matt", "matt"), member("m2", "matt", "matt2")},
+			"profiles must be unique",
+		},
+		"duplicate handle": {
+			[]Member{member("m1", "matt", "matt"), member("m2", "deepsh", "matt")},
+			"handles must be unique",
+		},
+		"duplicate member id": {
+			[]Member{member("m1", "matt", "matt"), member("m1", "deepsh", "deepsh")},
+			"member ids must be unique",
+		},
+		"reserved handle all": {
+			[]Member{member("m1", "matt", "all"), member("m2", "deepsh", "deepsh")},
+			"reserved",
+		},
+		"reserved handle everyone": {
+			[]Member{member("m1", "matt", "everyone"), member("m2", "deepsh", "deepsh")},
+			"reserved",
+		},
+		"empty profile": {
+			[]Member{member("m1", "", "matt"), member("m2", "deepsh", "deepsh")},
+			"profile is required",
+		},
+		"empty handle": {
+			[]Member{member("m1", "matt", ""), member("m2", "deepsh", "deepsh")},
+			"handle is required",
+		},
+		"empty member id": {
+			[]Member{member("", "matt", "matt"), member("m2", "deepsh", "deepsh")},
+			"member id is required",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := ValidateRoster(tc.roster)
+			if err == nil {
+				t.Fatalf("ValidateRoster = nil, want error containing %q", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %q, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// ── ws URL derivation (mirrors the Hermes backend's contract) ────────────────
+
+// ── client round-trips against a fake gateway ────────────────────────────────
+
+func TestClient_Capabilities(t *testing.T) {
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		id, method, _ := readReq(t, conn)
+		if method != "groups.capabilities" {
+			t.Errorf("method = %q, want groups.capabilities", method)
+		}
+		respond(t, conn, id, map[string]any{
+			"protocol_version": 2, "driver": true, "persistent_process": true,
+			"authority_gateway_id": "install:abc",
+			"room_link":            map[string]any{"enabled": false, "reason": "not_configured"},
+			"features":             []string{"room_identity"},
+			"methods":              []string{"groups.create", "groups.send"},
+			"max_log_limit":        500,
+		})
+	})
+	c := dialTestClient(t, wsURL)
+	caps, err := c.Capabilities(context.Background())
+	if err != nil {
+		t.Fatalf("Capabilities: %v", err)
+	}
+	if caps.ProtocolVersion != 2 || !caps.Driver || caps.MaxLogLimit != 500 {
+		t.Fatalf("Capabilities = %+v", caps)
+	}
+	if caps.RoomLink.Enabled {
+		t.Fatalf("RoomLink.Enabled = true, want false")
+	}
+}
+
+func TestClient_List(t *testing.T) {
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		id, method, params := readReq(t, conn)
+		if method != "groups.list" {
+			t.Errorf("method = %q, want groups.list", method)
+		}
+		if !strings.Contains(string(params), `"include_disbanded":true`) {
+			t.Errorf("params = %s, want include_disbanded true", params)
+		}
+		respond(t, conn, id, map[string]any{"rooms": []map[string]any{{
+			"room_id": "r1", "name": "Squad", "revision": 3,
+			"authority_gateway_id": "install:abc", "authority_epoch": 1,
+			"created_at": 1.0, "updated_at": 2.0,
+			"members": []map[string]any{
+				{"member_id": "m1", "profile": "matt", "handle": "matt", "display_name": "Matt"},
+				{"member_id": "m2", "profile": "kowal", "handle": "kowal"},
+			},
+		}}, "next_offset": nil})
+	})
+	c := dialTestClient(t, wsURL)
+	got, err := c.List(context.Background(), true)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(got) != 1 || got[0].RoomID != "r1" || got[0].Name != "Squad" {
+		t.Fatalf("List = %+v", got)
+	}
+	if len(got[0].Members) != 2 || got[0].Members[1].Handle != "kowal" {
+		t.Fatalf("members = %+v", got[0].Members)
+	}
+}
+
+func TestClient_CreateSendsRoster(t *testing.T) {
+	roster := []Member{
+		{MemberID: "m1", Profile: "matt", Handle: "matt", DisplayName: "Matt"},
+		{MemberID: "m2", Profile: "kowal", Handle: "kowal"},
+	}
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		id, method, params := readReq(t, conn)
+		if method != "groups.create" {
+			t.Errorf("method = %q, want groups.create", method)
+		}
+		var p struct {
+			RoomID  string   `json:"room_id"`
+			Name    string   `json:"name"`
+			Members []Member `json:"members"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			t.Fatalf("params decode: %v", err)
+		}
+		if p.RoomID != "r9" || p.Name != "Squad" {
+			t.Errorf("params = %+v", p)
+		}
+		if len(p.Members) != 2 || p.Members[1].Profile != "kowal" {
+			t.Errorf("members = %+v", p.Members)
+		}
+		respond(t, conn, id, map[string]any{"room": map[string]any{
+			"room_id": "r9", "name": "Squad", "revision": 1,
+			"authority_gateway_id": "install:abc", "authority_epoch": 1,
+			"created_at": 1.0, "updated_at": 1.0, "members": p.Members,
+		}})
+	})
+	c := dialTestClient(t, wsURL)
+	room, err := c.Create(context.Background(), "r9", "Squad", roster)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if room.RoomID != "r9" || len(room.Members) != 2 {
+		t.Fatalf("Create = %+v", room)
+	}
+}
+
+func TestClient_CreateRejectsBadRosterBeforeDial(t *testing.T) {
+	// A roster the gateway would refuse must never reach the wire. The
+	// fake server signals on a *request*, not on the connection, because
+	// Dial itself opens the socket.
+	hit := make(chan struct{}, 1)
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, _, err := conn.ReadMessage(); err == nil {
+			select {
+			case hit <- struct{}{}:
+			default:
+			}
+		}
+	})
+	c := dialTestClient(t, wsURL)
+	_, err := c.Create(context.Background(), "r1", "Bad", []Member{member("m1", "matt", "matt")})
+	if err == nil {
+		t.Fatal("Create with 1 member = nil error, want roster rejection")
+	}
+	select {
+	case <-hit:
+		t.Fatal("bad roster still hit the wire")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestClient_SendCarriesTextAndThread(t *testing.T) {
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		id, method, params := readReq(t, conn)
+		if method != "groups.send" {
+			t.Errorf("method = %q, want groups.send", method)
+		}
+		var p struct {
+			RoomID  string         `json:"room_id"`
+			EventID string         `json:"event_id"`
+			Payload map[string]any `json:"payload"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			t.Fatalf("params decode: %v", err)
+		}
+		if p.RoomID != "r1" || p.Payload["text"] != "hey" || p.Payload["thread_id"] != "main" {
+			t.Errorf("params = %+v", p)
+		}
+		if p.EventID == "" {
+			t.Error("event_id must be sent so a retry is idempotent")
+		}
+		respond(t, conn, id, map[string]any{
+			"accepted": true, "driver_started": true,
+			"event": map[string]any{"room_id": "r1", "seq": 7, "event_id": "e7", "kind": "message.user",
+				"actor":   map[string]any{"kind": "user", "id": "desktop"},
+				"payload": map[string]any{"text": "hey", "thread_id": "main"}, "created_at": 3.0},
+		})
+	})
+	c := dialTestClient(t, wsURL)
+	ev, err := c.Send(context.Background(), "r1", "hey", "main")
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if ev.Seq != 7 || ev.Kind != "message.user" {
+		t.Fatalf("Send = %+v", ev)
+	}
+}
+
+func TestClient_LogDecodesTranscript(t *testing.T) {
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		id, method, params := readReq(t, conn)
+		if method != "groups.log" {
+			t.Errorf("method = %q, want groups.log", method)
+		}
+		if !strings.Contains(string(params), `"since_seq":4`) {
+			t.Errorf("params = %s, want since_seq 4", params)
+		}
+		respond(t, conn, id, map[string]any{
+			"cursor": 9, "latest_seq": 9, "has_more": false,
+			"authority": map[string]any{"gateway_id": "install:abc", "epoch": 1},
+			"events": []map[string]any{
+				{"room_id": "r1", "seq": 5, "event_id": "e5", "kind": "message.member",
+					"actor":      map[string]any{"kind": "member", "id": "m1", "display_name": "Matt", "profile": "matt"},
+					"payload":    map[string]any{"text": "Hermes is a workspace for agents.", "member_id": "m1"},
+					"created_at": 4.0},
+				{"room_id": "r1", "seq": 6, "event_id": "e6", "kind": "turn.settled",
+					"actor":      map[string]any{"kind": "gateway", "id": "install:abc"},
+					"payload":    map[string]any{"member_id": "m1", "passed": false, "member_index": 0},
+					"created_at": 4.1},
+			},
+		})
+	})
+	c := dialTestClient(t, wsURL)
+	page, err := c.Log(context.Background(), "r1", 4, 100)
+	if err != nil {
+		t.Fatalf("Log: %v", err)
+	}
+	if page.LatestSeq != 9 || len(page.Events) != 2 {
+		t.Fatalf("Log = %+v", page)
+	}
+	if page.Events[0].Actor.DisplayName != "Matt" {
+		t.Fatalf("actor = %+v", page.Events[0].Actor)
+	}
+	if text, _ := page.Events[0].Payload["text"].(string); !strings.HasPrefix(text, "Hermes is") {
+		t.Fatalf("payload text = %v", page.Events[0].Payload["text"])
+	}
+}
+
+func TestClient_ErrorResponseSurfacesMessage(t *testing.T) {
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		id, _, _ := readReq(t, conn)
+		if err := conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": id,
+			"error": map[string]any{"code": 4001, "message": "room not found"}}); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	})
+	c := dialTestClient(t, wsURL)
+	if _, err := c.List(context.Background(), false); err == nil ||
+		!strings.Contains(err.Error(), "room not found") {
+		t.Fatalf("List error = %v, want it to mention room not found", err)
+	}
+}
+
+func dialTestClient(t *testing.T, wsURL string) *Client {
+	t.Helper()
+	c, err := Dial(context.Background(), wsURL)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+// ── preset store ("predefined rooms") ───────────────────────────────────
+
+func TestPresetStore_RoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rooms.json")
+
+	store, err := LoadPresets(path)
+	if err != nil {
+		t.Fatalf("LoadPresets(empty): %v", err)
+	}
+	if len(store.Presets) != 0 {
+		t.Fatalf("empty store = %+v", store)
+	}
+
+	p := Preset{Name: "Squad", RoomID: "squad", ThreadID: "main", Members: []Member{
+		{MemberID: "m1", Profile: "matt", Handle: "matt"},
+		{MemberID: "m2", Profile: "kowal", Handle: "kowal"},
+	}}
+	if err := store.Add(p); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if err := SavePresets(path, store); err != nil {
+		t.Fatalf("SavePresets: %v", err)
+	}
+	again, err := LoadPresets(path)
+	if err != nil {
+		t.Fatalf("LoadPresets: %v", err)
+	}
+	got := again.Find("squad")
+	if got == nil {
+		t.Fatalf("Find(squad) = nil; store = %+v", again)
+	}
+	if got.Name != "Squad" || len(got.Members) != 2 || got.Members[1].Profile != "kowal" {
+		t.Fatalf("preset = %+v", got)
+	}
+}
+
+func TestPresetStore_AddValidatesRosterAndDuplicates(t *testing.T) {
+	store := PresetStore{}
+	bad := Preset{Name: "Bad", Members: []Member{member("m1", "matt", "matt")}}
+	if err := store.Add(bad); err == nil {
+		t.Fatal("Add with a 1-member roster = nil error, want rejection")
+	}
+	good := Preset{Name: "Good", Members: []Member{
+		member("m1", "matt", "matt"), member("m2", "kowal", "kowal")}}
+	if err := store.Add(good); err != nil {
+		t.Fatalf("Add(good): %v", err)
+	}
+	if err := store.Add(good); err == nil {
+		t.Fatal("Add(duplicate name) = nil error, want rejection")
+	}
+	if !store.Remove("good") {
+		t.Fatal("Remove(good) = false, want true (name match is case-insensitive)")
+	}
+	if store.Find("good") != nil {
+		t.Fatal("Find after Remove = non-nil")
+	}
+}
+
+func TestLoadPresets_MalformedFileIsEmptyNotFatal(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rooms.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := LoadPresets(path)
+	if err != nil {
+		t.Fatalf("LoadPresets(malformed) = %v, want empty store", err)
+	}
+	if len(store.Presets) != 0 {
+		t.Fatalf("store = %+v, want empty", store)
+	}
+}
+
+// ── local profile discovery (the invite menu's source) ───────────────────────
+
+func TestDisplayNameFor(t *testing.T) {
+	cases := []struct {
+		profiles []string
+		want     string
+	}{
+		{[]string{"matt", "kowal"}, "Matt+Kowal"},
+		{[]string{"default"}, "Default"},
+		{[]string{"matt", " ", "deepsh"}, "Matt+Deepsh"},
+		{nil, "New room"},
+		// A six-name roster is unreadable concatenated; it collapses.
+		{[]string{"a", "b", "c", "d", "e", "f"}, "A+B+C+(+3)"},
+		{[]string{"a", "b", "c"}, "A+B+C"},
+	}
+	for _, tc := range cases {
+		if got := DisplayNameFor(tc.profiles); got != tc.want {
+			t.Errorf("DisplayNameFor(%v) = %q, want %q", tc.profiles, got, tc.want)
+		}
+	}
+}
+
+func TestHandleFor_AvoidsReservedAndSanitises(t *testing.T) {
+	cases := map[string]string{
+		"matt":        "matt",
+		"Deep Sh":     "deep-sh",
+		"all":         "bot-all",
+		"everyone":    "bot-everyone",
+		"a@b.com":     "a-b.com",
+		"":            "bot",
+		"agent/oles":  "agent-oles",
+		"__weird__":   "weird",
+		"UPPER_case":  "upper_case",
+		"trailing---": "trailing",
+	}
+	for in, want := range cases {
+		if got := HandleFor(in); got != want {
+			t.Errorf("HandleFor(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A handle the gateway's mention grammar cannot match is a member that
+// can never be addressed, so every derived handle must satisfy
+// @([A-Za-z0-9][A-Za-z0-9._:-]*).
+func TestHandleFor_AlwaysMentionable(t *testing.T) {
+	mentionable := regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*$`)
+	for _, in := range []string{
+		"matt", "Deep Sh", "all", "everyone", "a@b.com", "", "agent/oles",
+		"__weird__", "UPPER_case", "trailing---", "9lives", ".dot", "-dash",
+	} {
+		got := HandleFor(in)
+		if !mentionable.MatchString(got) {
+			t.Errorf("HandleFor(%q) = %q, which no @mention can reach", in, got)
+		}
+	}
+}
+
+func TestRosterFor_DerivesUniqueHandlesAndIds(t *testing.T) {
+	roster := RosterFor([]string{"matt", "kowal"})
+	if err := ValidateRoster(roster); err != nil {
+		t.Fatalf("RosterFor produced an invalid roster: %v", err)
+	}
+	if roster[0].MemberID != "m1" || roster[1].MemberID != "m2" {
+		t.Fatalf("member ids = %q,%q", roster[0].MemberID, roster[1].MemberID)
+	}
+	if roster[1].Handle != "kowal" || roster[1].DisplayName != "Kowal" {
+		t.Fatalf("member = %+v", roster[1])
+	}
+}
+
+func TestSlug(t *testing.T) {
+	cases := map[string]string{
+		"Squad Alpha": "squad-alpha",
+		"  Team  ":    "team",
+		"!!!":         "room",
+		"a__b":        "a-b",
+	}
+	for in, want := range cases {
+		if got := Slug(in); got != want {
+			t.Errorf("Slug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A room id is typed by hand in `rooms send <id>`, so a six-profile
+// roster must not produce a 90-character slug.
+func TestSlug_BoundsDerivedRoomIDs(t *testing.T) {
+	long := Slug(DisplayNameFor([]string{
+		"agent-lab", "default", "research-archivist", "research-miner",
+		"research-publisher", "research-scout",
+	}))
+	if len(long) > 48 {
+		t.Fatalf("Slug produced %d chars (%q), want <= 48", len(long), long)
+	}
+	if long == "" || strings.HasPrefix(long, "-") || strings.HasSuffix(long, "-") {
+		t.Fatalf("Slug produced a malformed id: %q", long)
+	}
+	// The gateway's own ceiling is 128; stay well inside it.
+	if len(long) > 128 {
+		t.Fatalf("Slug exceeds the gateway's room-id limit: %d", len(long))
+	}
+}
+
+// ── orientation (agents must know their project) ─────────────────────────────
+
+func TestOrientation_Empty(t *testing.T) {
+	if !(Orientation{}).Empty() {
+		t.Error("zero Orientation should be empty")
+	}
+	if (Orientation{Project: "app"}).Empty() {
+		t.Error("a project label is not empty")
+	}
+	if (Orientation{Path: "/srv/app"}).Empty() {
+		t.Error("a path is not empty")
+	}
+}
+
+func TestOrientation_BlockNamesTheProjectAndDirectory(t *testing.T) {
+	o := Orientation{
+		Project: "HermesHarness",
+		Path:    "/home/dev/projects/HermesHarness",
+		RoomDir: "/home/dev/projects/HermesHarness/.rooms/r1",
+	}
+	block := o.Block()
+	for _, want := range []string{
+		OrientationMarker,
+		"project: HermesHarness",
+		"directory: /home/dev/projects/HermesHarness",
+		HandoffReceiptPrefix,
+		"/home/dev/projects/HermesHarness/.rooms/r1",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("orientation block missing %q:\n%s", want, block)
+		}
+	}
+	// The project lines come before the hand-off contract.
+	if pi, hi := strings.Index(block, "project: "), strings.Index(block, "[room hand-off contract"); pi < 0 || hi < pi {
+		t.Errorf("hand-off block must follow the project lines:\n%s", block)
+	}
+	if (Orientation{}).Block() != "" {
+		t.Error("empty orientation should render nothing")
+	}
+}
+
+func TestOrientationFromDir(t *testing.T) {
+	dir := t.TempDir()
+	o := OrientationFromDir(dir)
+	if o.Path != filepath.Clean(dir) || o.Project != filepath.Base(dir) {
+		t.Errorf("OrientationFromDir(%q) = path %q project %q", dir, o.Path, o.Project)
+	}
+	if !OrientationFromDir("").Empty() || !OrientationFromDir("   ").Empty() {
+		t.Error("an empty directory should give an empty orientation")
+	}
+
+	// A relative directory is made absolute against the working directory.
+	t.Chdir(dir)
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rel := OrientationFromDir("sub")
+	if !filepath.IsAbs(rel.Path) || filepath.Base(rel.Path) != "sub" || rel.Project != "sub" {
+		t.Errorf("OrientationFromDir(\"sub\") = %+v, want an absolute path ending in sub", rel)
+	}
+}
+
+func TestDefaultOrientation_IsTheWorkingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	o := DefaultOrientation()
+	wd, _ := os.Getwd()
+	if o.Path != filepath.Clean(wd) || o.Project != filepath.Base(wd) {
+		t.Errorf("DefaultOrientation() = %+v, want the working directory %q", o, wd)
+	}
+}
+
+func TestClient_SendOpening_PrependsContextOnTheFirstMessage(t *testing.T) {
+	var sendTexts []string
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		for i := 0; i < 2; i++ {
+			id, method, params := readReq(t, conn)
+			switch method {
+			case "groups.log":
+				respond(t, conn, id, map[string]any{"events": []any{}, "cursor": 0, "latest_seq": 0, "has_more": false,
+					"authority": map[string]any{"gateway_id": "g", "epoch": 1}})
+			case "groups.send":
+				sendTexts = append(sendTexts, sendText(t, params))
+				respond(t, conn, id, map[string]any{"accepted": true, "driver_started": true,
+					"event": map[string]any{"room_id": "r1", "seq": 1, "event_id": "e1", "kind": "message.user",
+						"actor": map[string]any{"kind": "user", "id": "u"}, "payload": map[string]any{}, "created_at": 1.0}})
+			default:
+				t.Errorf("unexpected method %q", method)
+				return
+			}
+		}
+	})
+	c := dialTestClient(t, wsURL)
+	orient := Orientation{Project: "HermesHarness", Path: "/home/dev/projects/HermesHarness"}
+	if _, err := c.SendOpening(context.Background(), "r1", "what are we doing?", "main", orient); err != nil {
+		t.Fatalf("SendOpening: %v", err)
+	}
+	if len(sendTexts) != 1 {
+		t.Fatalf("send calls = %d, want 1", len(sendTexts))
+	}
+	if !strings.Contains(sendTexts[0], OrientationMarker) || !strings.Contains(sendTexts[0], "directory: /home/dev/projects/HermesHarness") {
+		t.Fatalf("first message missing the project context: %s", sendTexts[0])
+	}
+	if !strings.Contains(sendTexts[0], "what are we doing?") {
+		t.Fatalf("first message lost the user text: %s", sendTexts[0])
+	}
+	if n := strings.Count(sendTexts[0], DiscussionBlock()); n != 1 {
+		t.Fatalf("first message carries the talk contract %d times, want 1: %s", n, sendTexts[0])
+	}
+	if oi, ci := strings.Index(sendTexts[0], OrientationMarker), strings.Index(sendTexts[0], DiscussionBlock()); oi < 0 || ci < oi {
+		t.Fatalf("talk contract must follow the orientation: %s", sendTexts[0])
+	}
+}
+
+// sendText decodes the text a groups.send carried, so assertions compare the
+// message the gateway saw rather than its JSON escaping.
+func sendText(t *testing.T, params json.RawMessage) string {
+	t.Helper()
+	var p struct {
+		Payload map[string]any `json:"payload"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		t.Fatalf("send params decode: %v", err)
+	}
+	text, _ := p.Payload["text"].(string)
+	return text
+}
+
+// A room with no project context still has an owner: the talk contract rides
+// the first message even when the orientation is empty.
+func TestClient_SendOpening_CarriesTheTalkContractWithoutOrientation(t *testing.T) {
+	var sendTexts []string
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		for i := 0; i < 2; i++ {
+			id, method, params := readReq(t, conn)
+			switch method {
+			case "groups.log":
+				respond(t, conn, id, map[string]any{"events": []any{}, "cursor": 0, "latest_seq": 0, "has_more": false,
+					"authority": map[string]any{"gateway_id": "g", "epoch": 1}})
+			case "groups.send":
+				sendTexts = append(sendTexts, sendText(t, params))
+				respond(t, conn, id, map[string]any{"accepted": true, "driver_started": true,
+					"event": map[string]any{"room_id": "r1", "seq": 1, "event_id": "e1", "kind": "message.user",
+						"actor": map[string]any{"kind": "user", "id": "u"}, "payload": map[string]any{}, "created_at": 1.0}})
+			default:
+				t.Errorf("unexpected method %q", method)
+				return
+			}
+		}
+	})
+	c := dialTestClient(t, wsURL)
+	if _, err := c.SendOpening(context.Background(), "r1", "what are we doing?", "main", Orientation{}); err != nil {
+		t.Fatalf("SendOpening: %v", err)
+	}
+	if len(sendTexts) != 1 {
+		t.Fatalf("send calls = %d, want 1", len(sendTexts))
+	}
+	if !strings.Contains(sendTexts[0], DiscussionBlock()) {
+		t.Fatalf("first message without an orientation lost the talk contract: %s", sendTexts[0])
+	}
+	if strings.Contains(sendTexts[0], OrientationMarker) {
+		t.Fatalf("empty orientation must not render a project block: %s", sendTexts[0])
+	}
+}
+
+func TestClient_SendOpening_LeavesLaterMessagesAlone(t *testing.T) {
+	var sendTexts []string
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		for i := 0; i < 2; i++ {
+			id, method, params := readReq(t, conn)
+			switch method {
+			case "groups.log":
+				respond(t, conn, id, map[string]any{
+					"events": []map[string]any{{"room_id": "r1", "seq": 1, "event_id": "e1", "kind": "message.user",
+						"actor": map[string]any{"kind": "user", "id": "u"}, "payload": map[string]any{}, "created_at": 1.0}},
+					"cursor": 1, "latest_seq": 1, "has_more": false,
+					"authority": map[string]any{"gateway_id": "g", "epoch": 1}})
+			case "groups.send":
+				sendTexts = append(sendTexts, sendText(t, params))
+				respond(t, conn, id, map[string]any{"accepted": true, "driver_started": true,
+					"event": map[string]any{"room_id": "r1", "seq": 2, "event_id": "e2", "kind": "message.user",
+						"actor": map[string]any{"kind": "user", "id": "u"}, "payload": map[string]any{}, "created_at": 2.0}})
+			default:
+				t.Errorf("unexpected method %q", method)
+				return
+			}
+		}
+	})
+	c := dialTestClient(t, wsURL)
+	orient := Orientation{Project: "HermesHarness"}
+	if _, err := c.SendOpening(context.Background(), "r1", "second question", "main", orient); err != nil {
+		t.Fatalf("SendOpening: %v", err)
+	}
+	if len(sendTexts) != 1 {
+		t.Fatalf("send calls = %d, want 1", len(sendTexts))
+	}
+	if strings.Contains(sendTexts[0], OrientationMarker) {
+		t.Fatalf("context repeated on a later message: %s", sendTexts[0])
+	}
+	if strings.Contains(sendTexts[0], DiscussionBlock()) {
+		t.Fatalf("talk contract repeated on a later message: %s", sendTexts[0])
+	}
+	if sendTexts[0] != "second question" {
+		t.Fatalf("later message must be sent unchanged, got: %s", sendTexts[0])
+	}
+}
+
+// ── timeout plumbing ─────────────────────────────────────────────────────────
+
+func TestClient_CallTimeoutIsBounded(t *testing.T) {
+	wsURL := fakeServer(t, func(conn *websocket.Conn) {
+		_, _, _ = readReq(t, conn) // read but never answer
+		time.Sleep(2 * time.Second)
+	})
+	c := dialTestClient(t, wsURL)
+	c.SetTimeout(150 * time.Millisecond)
+	start := time.Now()
+	if _, err := c.List(context.Background(), false); err == nil {
+		t.Fatal("List = nil error, want timeout")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("List took %v, want a bounded timeout", elapsed)
+	}
+}

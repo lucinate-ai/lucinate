@@ -53,7 +53,7 @@ type pendingNavConfirm struct {
 // hint surfaces the picker first, "/model" before "/models" likewise.
 // Tab now extends to the longest common prefix and the completion menu
 // shows every candidate, so the curated order no longer rules Tab.
-var slashCommands = []string{"/agents", "/agent", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/quit", "/record", "/reset", "/routines", "/routine", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
+var slashCommands = []string{"/agents", "/agent", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
 
 // thinkingLevels is the ordered list of valid thinking levels.
 var thinkingLevels = []string{"off", "minimal", "low", "medium", "high"}
@@ -84,6 +84,7 @@ const helpBody = `/quit, /exit — quit lucinate
 /reset — delete session and start fresh
 /routines — manage saved routines
 /routine <name> — start a named routine
+/rooms — browse and open Hermes rooms
 /sessions — browse and restore previous sessions
 /stats — show session statistics
 /status — show backend, endpoint, auth, versions, and local session stats
@@ -330,6 +331,19 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) 
 		return true, m.gateNavigation("Opening crons", false, func() tea.Msg {
 			return showCronsMsg{filterAgentID: filterAgentID, filterLabel: filterLabel}
 		})
+	case "/rooms":
+		// Rooms are a gateway-level surface, offered only by a backend
+		// that implements backend.RoomsBackend; say so on any other
+		// connection rather than failing to dial.
+		if _, ok := m.backend.(backend.RoomsBackend); !ok {
+			m.appendMessage(chatMessage{
+				role:   "system",
+				errMsg: "/rooms is not available on this connection — rooms need a Hermes gateway",
+			})
+			m.updateViewport()
+			return true, nil
+		}
+		return true, m.gateNavigation("Opening rooms", false, func() tea.Msg { return showRoomsMsg{} })
 	case "/sessions":
 		agentID := m.agentID
 		agentName := m.agentName

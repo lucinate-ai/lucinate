@@ -49,8 +49,8 @@ match by prefix after it. A non-built-in whose first token is a loaded skill SHA
 ### Requirement: Built-in slash command catalogue
 
 The system SHALL provide the built-in slash commands listed in the catalogue scenario below.
-Backend-only commands (marked **OpenClaw only**) SHALL render a "not available on this
-connection" system message on connections that do not support them (see the `connections`
+Backend-only commands (marked **OpenClaw only** or **Hermes only**) SHALL render a "not available
+on this connection" system message on connections that do not support them (see the `connections`
 spec — capability negotiation).
 
 #### Scenario: Built-in command catalogue
@@ -90,6 +90,7 @@ spec — capability negotiation).
 | `/record off` | Stop the active recording and report the file path |
 | `/reset` | Delete the session and start fresh — see the `sessions` spec |
 | `/routine <name>` | Activate a stored routine in the current session — see the `routines` spec |
+| `/rooms` | Open the rooms view, a backend's hosted group chats — see the `rooms` spec — **Hermes only** |
 | `/routines` | Open the routines manager (list/view/edit/delete) — see the `routines` spec |
 | `/sessions` | Open the session browser — see the `sessions` spec |
 | `/settings` | Open the settings view by emitting `showConfigMsg{}` (alias: `/config`) |
@@ -103,6 +104,12 @@ spec — capability negotiation).
 - **GIVEN** a connection that does not support cron jobs
 - **WHEN** the user submits `/crons`, `/cron <name>`, `/stats`, or `/think`
 - **THEN** a "not available on this connection" system message is rendered
+
+#### Scenario: /rooms on a connection without rooms
+- **GIVEN** a connection whose backend does not host rooms
+- **WHEN** the user submits `/rooms`
+- **THEN** a "not available on this connection" system message is rendered
+- **AND** no rooms connection is opened
 
 #### Scenario: Alias resolves to canonical command
 - **WHEN** the user submits `/config`
