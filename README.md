@@ -112,6 +112,11 @@ Press Enter in the lucinate prompt to retry — the connection completes in plac
 
 Select an agent from the list to start chatting.
 
+On a Hermes connection the picker lists the gateway's **profiles** — one agent
+per profile the machine serves, each with its model. Selecting one runs every
+session you open under that profile; the profile's SOUL, skills, memory and
+model come with it.
+
 | Key | Action |
 |-----|--------|
 | `Enter` | Select agent |
