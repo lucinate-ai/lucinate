@@ -71,20 +71,20 @@ its model is the profile's model. The client keeps the capability probe for a fu
 that adds the method, but it must not advertise a seat the gateway cannot honour: `/model`
 reports the profile as the source, and the roster line shows the model the gateway reports.
 
-## Project paths from the Orca host need normalising
+## The project is a directory, and the default is where you run
 
-`ORCA_WORKTREE_ID` carries the Orca host's spelling of the worktree. On WSL that is
-`\\wsl.localhost\Ubuntu\home\…`, which is meaningful to Windows and meaningless to a
-filesystem call inside the distro. Used verbatim it created
-`<cwd>/\\wsl.localhost\Ubuntu\home\…\.rooms/<id>` and told the members to write to a path they
-could not open.
+A member agent runs inside the gateway process, so it cannot discover which project the room was
+seated for — it has to be told. The project context is therefore nothing more than a directory:
+`rooms.OrientationFromDir` takes an absolute path (a relative one is resolved against the working
+directory) and uses its base name as the label. The CLI takes it from `--project <dir>`; without
+the flag, `rooms send` uses the predefined room's stored `project`, and otherwise the process
+working directory. The TUI uses the preset's project or the working directory.
 
-`rooms.NormaliseProjectPath` maps `\\wsl.localhost\<distro>\a\b` and `\\wsl$\<distro>\a\b` to
-`/a/b`, and `C:\a\b` to `/mnt/c/a/b` only when that directory exists. Anything else with a
-backslash is *unknown*, and an unknown path falls back to the working directory. The pure
-function is table-tested; `EnsureRoomDir` refuses a backslash base on non-Windows hosts as a
-second line of defence. The `worktree Orca:` selector itself is passed through unchanged — it
-is an Orca argument, not a path.
+The orientation block on the first message states the project label and directory, then the
+room's hand-off contract — and nothing tool-specific. Instructions for a particular terminal or
+browser tool belong to that tool's own setup, not to a contract every member reads. A project
+path that is not a directory is an error rather than a silent fallback: the members would be told
+to write somewhere that cannot exist.
 
 ## Polling replays events, so the transcript dedupes by event id
 
@@ -117,7 +117,7 @@ tokens produces a "nothing reported yet" notice rather than a table of zeroes.
 
 ## Who a row names, and when a claim is a claim
 
-The actor on a `turn.*` event is the gateway, so the transcript resolves the member from the payload instead: `rooms.MemberHandle(event, roster)` matches `member_id` against the roster first, falls back to `member_index`, and returns `""` when the roster cannot place it — in which case the row keeps the actor's own label rather than inventing a handle. A cancelled turn therefore reads `@alojz — przerwano: member turn cancelled`, not `@install:<hash>`. The CLI's `formatRoomEvent` takes the same roster (fetched once from `groups.list`), so `lucinate rooms log` and the TUI agree. Separately, a receipt-less reply is marked as a write claim only when it both uses a write marker and names a deliverable (a `.md/.go/.json/.html` path or an explicit `zapisałem`/`utworzyłem`/`wdrożyłem`/`wygenerowałem`); a denial (`nie zapisałem`) or a path quoted in passing is discussion, and gets no evidence row. `HANDOFF` receipts keep their verified/failed/duplicate verdicts unchanged.
+The actor on a `turn.*` event is the gateway, so the transcript resolves the member from the payload instead: `rooms.MemberHandle(event, roster)` matches `member_id` against the roster first, falls back to `member_index`, and returns `""` when the roster cannot place it — in which case the row keeps the actor's own label rather than inventing a handle. A cancelled turn therefore reads `@alojz — interrupted: member turn cancelled`, not `@install:<hash>`. The CLI's `formatRoomEvent` takes the same roster (fetched once from `groups.list`), so `lucinate rooms log` and the TUI agree. Separately, a receipt-less reply is marked as a write claim only when it both uses a write marker and names a deliverable (a `.md/.go/.json/.html` path or an explicit first-person delivery such as `I wrote`/`I saved`/`I created`); a denial (`did not write`, `didn't write`, `haven't written`, `not saved`, `no file written`) or a path quoted in passing is discussion, and gets no evidence row. The markers match only at the start of a word, so `unsaved` is not `saved`. English is the primary vocabulary; the Polish markers are kept as a separate, commented language set because rooms have been run with Polish-speaking members, and dropping them would silently stop detecting their claims. `HANDOFF` receipts keep their verified/failed/duplicate verdicts unchanged.
 
 Gateway-owned control rows (`room.stop_requested`, `room.created`, `room.members_changed`) have no member behind them — the actor is the installation — so they render through `rooms.EventLabel`: the kind's own wording (`stop requested`), with a speaker appended only when that speaker is a person or a member. That is the one place `install:<hash>` could still reach a row, and it no longer does, in the TUI and in `lucinate rooms log` alike.
 

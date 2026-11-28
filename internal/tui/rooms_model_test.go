@@ -28,8 +28,8 @@ func mdlModel(t *testing.T, s *tg.Server) roomsModel {
 	m := w1GatewayModel(t, s)
 	m.sub = roomsTranscript
 	m.width, m.height = 100, 30
-	m.openRoomID = "sztab"
-	room := liveRoom("sztab", "Sztab", "matt", "kowal")
+	m.openRoomID = "squad"
+	room := liveRoom("squad", "Squad", "matt", "kowal")
 	m.openRoom = &room
 	return m
 }
@@ -432,7 +432,7 @@ func TestRoomsModel_SeatOverlayWinsAndRosterIsTheFallback(t *testing.T) {
 		t.Fatalf("member model = %q, want empty before anything is set", got)
 	}
 	// The roster's own answer is used while no seat exists.
-	room := liveRoom("sztab", "Sztab", "matt", "kowal")
+	room := liveRoom("squad", "Squad", "matt", "kowal")
 	room.Members[0] = rooms.WithMemberModel(room.Members[0], "claude-sonnet-4")
 	m.openRoom = &room
 	if got := m.memberModel("matt"); got != "claude-sonnet-4" {

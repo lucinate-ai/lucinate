@@ -83,7 +83,7 @@ func TestRoomsLiveRoomCount(t *testing.T) {
 
 func TestRoomsTranscript_MKeyCyclesTheRoutingMode(t *testing.T) {
 	m := v2Model(t)
-	m.prefs.Update("sztab", func(p *rooms.RoomPrefs) { p.Mode = string(rooms.RouteBroadcast) })
+	m.prefs.Update("squad", func(p *rooms.RoomPrefs) { p.Mode = string(rooms.RouteBroadcast) })
 
 	steps := []struct {
 		mode rooms.RoutingMode
@@ -234,7 +234,7 @@ func TestRoomsTranscript_HintNamesTheModeAndApprovalKeys(t *testing.T) {
 // A draft still goes to the room: enter posts it rather than approving.
 func TestRoomsTranscript_EnterKeepsSendingADraft(t *testing.T) {
 	m, s := blockedModel(t)
-	m.composer = "co robimy?"
+	m.composer = "what are we doing?"
 
 	next, cmd := m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
@@ -254,7 +254,7 @@ func TestRoomsTranscript_EnterKeepsSendingADraft(t *testing.T) {
 func TestRoomsTranscript_BlockedRoomFits80x24(t *testing.T) {
 	m, _ := blockedModel(t)
 	m.width, m.height = 80, 24
-	m.page.Events = []rooms.Event{v2Event(1, "message.member", "matt", "gotowe")}
+	m.page.Events = []rooms.Event{v2Event(1, "message.member", "matt", "done")}
 
 	out := ansi.Strip(m.View())
 	if !strings.Contains(out, "you ›") {

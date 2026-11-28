@@ -20,7 +20,7 @@ func TestDiscussionBlock_StatesTheContract(t *testing.T) {
 	if points != 5 {
 		t.Fatalf("contract has %d numbered points, want 5:\n%s", points, block)
 	}
-	for _, want := range []string{"Kamil", "JEDNO", "bez plików i bez HANDOFF"} {
+	for _, want := range []string{"owner", "ONE concrete question", "no files and no HANDOFF"} {
 		if !strings.Contains(block, want) {
 			t.Errorf("contract is missing %q:\n%s", want, block)
 		}

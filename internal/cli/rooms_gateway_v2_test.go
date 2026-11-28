@@ -21,7 +21,7 @@ func stateWith(room rooms.Room, pending ...rooms.PendingAction) rooms.StateResul
 }
 
 func roomWith(handles ...string) rooms.Room {
-	return rooms.Room{RoomID: "sztab", Members: rooms.RosterFor(handles)}
+	return rooms.Room{RoomID: "squad", Members: rooms.RosterFor(handles)}
 }
 
 func TestPendingApprovalFor_PicksTheMembersAction(t *testing.T) {
@@ -133,7 +133,7 @@ func TestRoomsApprove_ResolvesTheActionOnTheGateway(t *testing.T) {
 	writeCLIConnection(t, s.URL())
 
 	var out bytes.Buffer
-	err := roomsApprove(context.Background(), []string{"sztab", "@kowal", "once"}, &out)
+	err := roomsApprove(context.Background(), []string{"squad", "@kowal", "once"}, &out)
 	if err != nil {
 		t.Fatalf("roomsApprove: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestRoomsApprove_RefusesWhenNothingIsPending(t *testing.T) {
 	s := tg.New(t, tg.DefaultOptions())
 	writeCLIConnection(t, s.URL())
 
-	err := roomsApprove(context.Background(), []string{"sztab", "@kowal", "once"}, &bytes.Buffer{})
+	err := roomsApprove(context.Background(), []string{"squad", "@kowal", "once"}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "no pending action") {
 		t.Fatalf("err = %v, want a refusal", err)
 	}
@@ -164,7 +164,7 @@ func TestRoomsRetry_RetriesTheTask(t *testing.T) {
 	writeCLIConnection(t, s.URL())
 
 	var out bytes.Buffer
-	if err := roomsRetry(context.Background(), []string{"sztab"}, &out); err != nil {
+	if err := roomsRetry(context.Background(), []string{"squad"}, &out); err != nil {
 		t.Fatalf("roomsRetry: %v", err)
 	}
 	if got := s.RetryCalls(); len(got) != 1 || got[0] != "matt" {
@@ -180,12 +180,12 @@ func TestRoomsRename_SendsTheNewName(t *testing.T) {
 	writeCLIConnection(t, s.URL())
 
 	var out bytes.Buffer
-	if err := roomsRename(context.Background(), []string{"sztab", "Nowa", "Sztab"}, &out); err != nil {
+	if err := roomsRename(context.Background(), []string{"squad", "New", "Squad"}, &out); err != nil {
 		t.Fatalf("roomsRename: %v", err)
 	}
 	for _, c := range s.Calls() {
 		if c == "groups.rename" {
-			if !strings.Contains(out.String(), "Nowa Sztab") {
+			if !strings.Contains(out.String(), "New Squad") {
 				t.Errorf("out = %q, want the joined name", out.String())
 			}
 			return

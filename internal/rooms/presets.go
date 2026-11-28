@@ -26,10 +26,20 @@ type Preset struct {
 	Members     []Member `json:"members"`
 	Description string   `json:"description,omitempty"`
 
-	// Worktree is the Orca worktree selector this room is seated for. It
-	// is passed to the members as project context on the room's first
+	// Project is the project directory this room is seated for. It is
+	// passed to the members as project context on the room's first
 	// message, so a predefined room carries its project with it.
-	Worktree string `json:"worktree,omitempty"`
+	Project string `json:"project,omitempty"`
+}
+
+// Orientation is the project context a room seated from this preset
+// carries: the preset's project directory when it names one, else the
+// process working directory.
+func (p Preset) Orientation() Orientation {
+	if strings.TrimSpace(p.Project) != "" {
+		return OrientationFromDir(p.Project)
+	}
+	return DefaultOrientation()
 }
 
 // PresetStore is the on-disk collection of predefined rooms.

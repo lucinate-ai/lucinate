@@ -44,7 +44,7 @@ func TestRoomsRestart_Live(t *testing.T) {
 
 	// 2. Two real messages: the opening carries the context block, the second
 	// is the short line the digest will quote back.
-	m, cmd := m.post("restart proof: przygotowanie starego pokoju")
+	m, cmd := m.post("restart proof: preparing the old room")
 	if cmd == nil {
 		t.Fatal("post armed no command")
 	}
@@ -60,7 +60,7 @@ func TestRoomsRestart_Live(t *testing.T) {
 	// that is no longer running.
 	m.working = false
 	m.queue = nil
-	m, cmd = m.post("restart proof: ten pokoj zaraz zostanie zrestartowany z tym samym skladem")
+	m, cmd = m.post("restart proof: this room is about to be restarted with the same roster")
 	if cmd == nil {
 		t.Fatal("second post armed no command")
 	}
@@ -119,23 +119,23 @@ func TestRoomsRestart_Live(t *testing.T) {
 	if first == "" {
 		t.Fatalf("no user message in the new room's log — the hand-over did not land:\n%s", liveLogText(page))
 	}
-	for _, want := range []string{oldID, "przeniesienie pokoju", "katalog starego pokoju", "restart proof"} {
+	for _, want := range []string{oldID, "room hand-over", "old room directory", "restart proof"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("hand-over message is missing %q:\n%s", want, first)
 		}
 	}
 
-	subLabel := "inny widok"
+	subLabel := "other view"
 	switch m.sub {
 	case roomsTranscript:
-		subLabel = "roomsTranscript — transkrypcja nowego pokoju"
+		subLabel = "roomsTranscript — the new room's transcript"
 	case roomsBrowse:
 		subLabel = "roomsBrowse"
 	case roomsInvite:
 		subLabel = "roomsInvite"
 	}
 	evidence := fmt.Sprintf(
-		"# /restart live — %s\n\n- stary pokój: %s (%d events in its log)\n- nowy pokój: %s (%d events)\n- roster: %s\n- widok TUI po resecie: %s\n\n## Log NOWEGO pokoju (fragment, z gatewaya)\n\n```\n%s```\n\n## Pierwsza wiadomość (skrót, bez bloku kontekstu)\n\n```\n%s\n```\n",
+		"# /restart live — %s\n\n- old room: %s (%d events in its log)\n- new room: %s (%d events)\n- roster: %s\n- TUI view after the restart: %s\n\n## Log of the NEW room (excerpt, from the gateway)\n\n```\n%s```\n\n## First message (digest, without the context block)\n\n```\n%s\n```\n",
 		time.Now().Format("2006-01-02 15:04:05"),
 		oldID, oldEvents, newID, len(page.Events), rosterLabel(*m.openRoom),
 		subLabel, liveLogText(page), first)

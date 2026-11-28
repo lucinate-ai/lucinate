@@ -310,7 +310,7 @@ func briefPointer(orient Orientation) string {
 	// The brief tells members to check work.jsonl before working; make the
 	// file real. A failure here must not block the room's first turn.
 	_ = EnsureLedger(orient.RoomDir)
-	return fmt.Sprintf("brief: %s sha=%s\nPrzeczytaj brief przed odpowiedzią; nie odkrywaj projektu od zera.\n", path, digest)
+	return fmt.Sprintf("brief: %s sha=%s\nRead the brief before replying; do not rediscover the project from scratch.\n", path, digest)
 }
 
 // Log returns the room transcript delta after sinceSeq. Pass 0 to read

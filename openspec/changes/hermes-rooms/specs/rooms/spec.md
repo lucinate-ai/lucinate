@@ -40,21 +40,21 @@ the authority on which profiles a room contains.
 #### Scenario: An email address is not a mention
 
 - **GIVEN** a room with a member whose handle is `example.com`
-- **WHEN** the user posts `napisz na kowal@example.com`
+- **WHEN** the user posts `write to kowal@example.com`
 - **THEN** no mention is parsed
 - **AND** the message is routed by the room's mode as if it had no mention
 
 #### Scenario: An unknown handle is reported, not swallowed
 
 - **GIVEN** a room whose roster has no `ghost` member
-- **WHEN** the user posts `@ghost hej`
+- **WHEN** the user posts `@ghost hey`
 - **THEN** the message is sent as written
 - **AND** the status line names `@ghost` as an unknown handle
 
 #### Scenario: Two handles address both members
 
 - **GIVEN** a room whose roster is `matt`, `kowal`, `olesno`
-- **WHEN** the user posts `@matt @kowal raport?`
+- **WHEN** the user posts `@matt @kowal report?`
 - **THEN** both members are the recipients, in the order written
 - **AND** the message is sent unchanged
 - **AND** the routing mode is not applied
@@ -66,7 +66,7 @@ ambiguity to resolve: the gateway routes to every member mentioned.
 #### Scenario: A handle glued to a longer word is not that member
 
 - **GIVEN** a room with a member whose handle is `matt`
-- **WHEN** the user posts `@mattxyz hej`
+- **WHEN** the user posts `@mattxyz hey`
 - **THEN** the parsed handle is `mattxyz`
 - **AND** the message is reported as carrying an unknown handle
 - **AND** it is not routed to `matt`
@@ -74,16 +74,16 @@ ambiguity to resolve: the gateway routes to every member mentioned.
 #### Scenario: A typo never broadens the message
 
 - **GIVEN** a room whose roster is `matt`, `kowal`
-- **WHEN** the user posts `@mat hej`
+- **WHEN** the user posts `@mat hey`
 - **THEN** nothing is resolved to a member
 - **AND** the room's routing mode is NOT applied
 - **AND** the message is sent as written with the unknown handle reported
 
 #### Scenario: A unicode handle is truncated by the grammar
 
-- **GIVEN** a room with a member whose profile is `młody`
-- **WHEN** the user posts `@młody hej`
-- **THEN** the parsed handle is `m`
+- **GIVEN** a room with a member whose profile is `björn`
+- **WHEN** the user posts `@björn hey`
+- **THEN** the parsed handle is `bj`
 - **AND** no member is resolved, because `HandleFor` never derives a bare ASCII
   prefix as a handle
 - **AND** the truncation is reported as an unknown handle rather than silently
@@ -123,8 +123,8 @@ SHALL say so.
 #### Scenario: The mode cannot swallow an explicit mention
 
 - **GIVEN** a room in `moderator` mode with moderator `matt`
-- **WHEN** the user posts `@kowal tylko ty`
-- **THEN** the message reaches the gateway as `@kowal tylko ty`
+- **WHEN** the user posts `@kowal only you`
+- **THEN** the message reaches the gateway as `@kowal only you`
 
 #### Scenario: A room reports its routing
 
@@ -135,7 +135,7 @@ SHALL say so.
 #### Scenario: An unknown mode is refused
 
 - **GIVEN** the transcript composer
-- **WHEN** the user types `/mode dyktator`
+- **WHEN** the user types `/mode dictator`
 - **THEN** the command is refused with the accepted modes named
 - **AND** nothing is sent to the room
 
@@ -176,9 +176,9 @@ hung room.
 - **AND** the missing deltas are not reported as an error
 
 #### Scenario: A reply is rendered as it is written
-- **GIVEN** a member whose turn has started and whose first delta is `Pracuje nad tym`
+- **GIVEN** a member whose turn has started and whose first delta is `Working on it`
 - **WHEN** the transcript is rendered
-- **THEN** the row shows `@matt` and `Pracuje nad tym`
+- **THEN** the row shows `@matt` and `Working on it`
 - **AND** it carries a braille spinner glyph
 
 #### Scenario: An empty answer removes the placeholder
@@ -411,7 +411,7 @@ refused.
 #### Scenario: An invalid colour is refused
 
 - **GIVEN** the transcript composer
-- **WHEN** the user types `/header @matt nie-kolor`
+- **WHEN** the user types `/header @matt not-a-colour`
 - **THEN** the command is refused
 - **AND** the stored colour is unchanged
 
@@ -512,8 +512,8 @@ in the transcript. `/find` with no phrase SHALL clear the search.
 
 #### Scenario: Hits are listed and highlighted
 
-- **GIVEN** a transcript containing `raport` in two messages
-- **WHEN** the user runs `/find raport`
+- **GIVEN** a transcript containing `report` in two messages
+- **WHEN** the user runs `/find report`
 - **THEN** the notice reports two matches
 - **AND** each hit is listed with a snippet
 - **AND** the matching lines are highlighted
@@ -521,7 +521,7 @@ in the transcript. `/find` with no phrase SHALL clear the search.
 #### Scenario: No match is reported
 
 - **GIVEN** a transcript that does not contain the phrase
-- **WHEN** the user runs `/find nie-ma-takiego`
+- **WHEN** the user runs `/find no-such-thing`
 - **THEN** the notice says there were no matches
 
 #### Scenario: The search is cleared
@@ -540,7 +540,7 @@ the whole roster answering. `\`-prefixed input SHALL be posted as a literal mess
 
 #### Scenario: An unknown command is refused
 - **GIVEN** the transcript composer
-- **WHEN** the user types `/straszna-komenda`
+- **WHEN** the user types `/dreadful-command`
 - **THEN** nothing is sent to the room
 - **AND** the error names `/help`
 
@@ -565,6 +565,7 @@ keep animating for it.
 
 #### Scenario: `/stop` after the member started answering
 
+- **GIVEN** an open room whose member is answering
 - **WHEN** the gateway emits `turn.started` and then `turn.cancelled` for a member
 - **THEN** that member's row is no longer an active stream
 - **AND** the partial text that did arrive stays on screen
@@ -616,35 +617,43 @@ The CLI SHALL expose the same three verbs as `rooms approve`, `rooms retry`, and
 - **AND** the status line reports how many turns were cancelled
 - **AND** the composer is usable again
 
-### Requirement: Project context path normalisation
+### Requirement: Project context comes from the project directory
 
-The project path a room is seated for SHALL be normalised to the local filesystem before it is
-used or shown. A Windows path produced by a WSL-hosted Orca terminal (`\\wsl.localhost\<distro>\…`,
-`\\wsl$\<distro>\…`) SHALL become the equivalent POSIX path; a Windows drive path SHALL resolve
-to `/mnt/<drive>/…` only when that directory exists; any other backslash path SHALL be treated
-as unknown. When the resolved path is empty or is not an existing directory, the room's shared
-directory SHALL fall back to the process working directory rather than creating a directory
-from the raw string.
+A room's project context SHALL be a project directory: its absolute path and, as the project
+label, the directory's base name. The CLI SHALL take it from `--project <dir>` on
+`rooms create` and `rooms send`; without the flag, `rooms send` SHALL use the project stored on
+the predefined room the room was seated from, and otherwise the process working directory. The
+TUI SHALL use the predefined room's project, else the working directory. A predefined room SHALL
+store its project directory under the JSON key `project`. A relative directory SHALL be made
+absolute. The room's shared directory SHALL be created under the project directory as
+`<project>/.rooms/<room-id>`; a project path that is not a directory SHALL be an error, not a
+silent fallback.
 
-The `worktree Orca:` selector SHALL be passed through unchanged — it is an Orca argument, not a
-filesystem path.
+The orientation block on a room's first message SHALL state the project label and directory, in
+English, followed by the room's hand-off contract, and SHALL NOT instruct members to use any
+tool-specific commands.
 
-#### Scenario: A WSL worktree path becomes POSIX
-- **GIVEN** `ORCA_WORKTREE_ID` ends with `\\wsl.localhost\Ubuntu\home\hermes\projects\app`
-- **WHEN** a room is seated
-- **THEN** the project path is `/home/hermes/projects/app`
-- **AND** the shared directory is `/home/hermes/projects/app/.rooms/<room-id>`
+#### Scenario: The working directory is the default project
 
-#### Scenario: An unresolvable Windows path falls back
-- **GIVEN** `ORCA_WORKTREE_ID` names `C:\Users\me\project` on a Linux host without `/mnt/c`
-- **WHEN** a room is seated
-- **THEN** the project path is empty
-- **AND** the shared directory is created under the working directory
+- **GIVEN** the user runs `lucinate rooms create --name Squad --profiles matt,kowal` from
+  `/home/dev/app`
+- **WHEN** the room is created and its first message is sent with `lucinate rooms send squad "hello"`
+- **THEN** the shared directory is `/home/dev/app/.rooms/squad`
+- **AND** the first message names `project: app` and `directory: /home/dev/app`, then the hand-off
+  contract
 
-#### Scenario: No directory is created from a backslash path
-- **GIVEN** a project path containing `\`
-- **WHEN** the room directory is ensured
-- **THEN** no directory whose name contains a backslash is created
+#### Scenario: An explicit project directory wins
+
+- **GIVEN** a predefined room whose project is `/srv/other`
+- **WHEN** the user runs `lucinate rooms send squad "hello" --project /home/dev/app`
+- **THEN** the first message names `directory: /home/dev/app`
+
+#### Scenario: A project that is not a directory is refused
+
+- **GIVEN** `--project` names a regular file
+- **WHEN** the room is created
+- **THEN** the command fails with an error naming the path
+- **AND** no room directory is created elsewhere
 
 ### Requirement: The room's discussion policy is visible in the app
 
@@ -653,7 +662,8 @@ budgets — from inside the room, without leaving it.
 
 #### Scenario: `/rules` in a room
 
-- **WHEN** the user opens a room and types `/rules`
+- **GIVEN** an open room
+- **WHEN** the user types `/rules`
 - **THEN** the transcript shows the four member rules (reply only with something new, `(pass)`
   when there is nothing new, mention a peer to pull them into the next round, never reveal
   private content), the roster bound (2–6), the round cap (3), the message cap (10), and the
@@ -673,6 +683,7 @@ coordinates, and the reason a discussion ended.
 
 #### Scenario: A discussion in progress
 
+- **GIVEN** an open room on a gateway with a round cap of 3 and a message cap of 10
 - **WHEN** the room log holds two rounds and seven member messages for the open discussion
 - **THEN** the header shows `round 2/3 · 7/10 messages`
 - **AND** the text degrades to `2/3 · 7/10` rather than overflowing at 80 columns
@@ -704,6 +715,7 @@ mark it at the citing message.
 
 #### Scenario: A member pulls a peer in
 
+- **GIVEN** a room whose roster holds `@a` and `@b`
 - **WHEN** `@a`'s reply contains `@b` and the gateway schedules `@b` for round 2
 - **THEN** the transcript annotates `@a`'s message with `@a pulled @b into round 2`
 
@@ -720,6 +732,7 @@ SHALL NOT imply that the client decides who runs.
 
 #### Scenario: Broadcast mode
 
+- **GIVEN** an open room
 - **WHEN** the room is in broadcast mode
 - **THEN** the mode line reads that everyone on the roster answers the user's message, and that
   later rounds happen only when a member cites a peer
@@ -747,6 +760,7 @@ instruction the client injects into text; the client does not claim to enforce w
 
 #### Scenario: The first message carries the contract
 
+- **GIVEN** a room with no user message yet
 - **WHEN** a room's first message is sent, with or without a project orientation
 - **THEN** the message carries the talk contract exactly once, after the project orientation and
   before the brief pointer
@@ -770,6 +784,7 @@ When no member opens another round, the client SHALL report the discussion as
 
 #### Scenario: The end reason is shown in words
 
+- **GIVEN** an open room whose discussion has started
 - **WHEN** the discussion ends because a round produced no new member message
 - **THEN** the header states `settled — waiting for you`
 
@@ -781,8 +796,9 @@ own installation identifier as if it were a member.
 
 #### Scenario: A settled turn
 
+- **GIVEN** a room whose roster places `m1` as `alojz`
 - **WHEN** the gateway emits `turn.settled` with `actor {kind: gateway, id: "install:…"}` and
-  `payload {member_id: "m1"}`, and `m1` is `alojz` on the roster
+  `payload {member_id: "m1"}`
 - **THEN** the transcript row reads `@alojz finished`
 - **AND** no row in the transcript shows `install:<hash>` as a member name
 
@@ -790,7 +806,7 @@ own installation identifier as if it were a member.
 
 - **WHEN** the user runs `/stop` and the gateway emits `turn.cancelled` for `m1` with the reason
   `member turn cancelled`
-- **THEN** the transcript reads `@alojz — przerwano: member turn cancelled`
+- **THEN** the transcript reads `@alojz — interrupted: member turn cancelled`
 
 #### Scenario: A member the roster cannot place
 
@@ -806,6 +822,7 @@ identifier, because that row reports an action, not a member.
 
 #### Scenario: A stop receipt
 
+- **GIVEN** an open room with member turns in flight
 - **WHEN** the user runs `/stop` and the gateway records `room.stop_requested` with
   `actor {kind: gateway, id: "install:<hash>"}`
 - **THEN** the transcript row reads `stop requested`
@@ -822,29 +839,41 @@ identifier, because that row reports an action, not a member.
 The client SHALL mark a member reply as a write claim without a receipt only when that reply both
 uses a write marker and names a deliverable — a file with a deliverable extension, or an explicit
 first-person delivery. A reply that merely mentions a path SHALL be treated as discussion, with no
-evidence row. A reply that denies writing SHALL NOT be marked.
+evidence row. A reply that denies writing SHALL NOT be marked. The markers SHALL cover English
+(claim words such as `wrote`, `written`, `saved`, `created`, `deployed`, `generated`; first-person
+deliveries such as `I wrote`, `I saved`, `I created`; denials such as `did not write`,
+`didn't write`, `haven't written`, `not saved`, `no file written`), and SHALL match only at the
+start of a word. Polish markers SHALL be kept as an additional language set. Every detail string
+the row shows SHALL be English.
 
 #### Scenario: A reply that only quotes a path
 
-- **WHEN** a member answers `… widzę ją na head 9e534c81ba1a z jednym nieśledzonym plikiem
+- **GIVEN** a room with a shared directory
+- **WHEN** a member answers `… I can see it at head 9e534c81ba1a with one untracked file,
   docs/rooms-live-check.md` and no `HANDOFF` receipt
 - **THEN** the reply carries no evidence row
 
 #### Scenario: A real claim with no receipt
 
-- **WHEN** a member writes `zapisałem raport w report.md` and provides no `HANDOFF` receipt
-- **THEN** the reply is marked `deklaracja zapisu bez potwierdzenia — brak HANDOFF`
+- **WHEN** a member writes `I wrote the report in report.md` and provides no `HANDOFF` receipt
+- **THEN** the reply is marked `write declared without confirmation — no HANDOFF`
 
 #### Scenario: A denial is not a claim
 
-- **WHEN** a member writes `nie zapisałem pliku report.md` and provides no receipt
+- **WHEN** a member writes `I did not write report.md` (or `didn't write`, `haven't written`,
+  `not saved`, `no file written`) and provides no receipt
 - **THEN** the reply carries no evidence row
 
 #### Scenario: A readiness adjective is not a write claim
 
-- **WHEN** a member writes `dokument to potem jedna edycja na gotowym materiale
+- **WHEN** a member writes `the document is then a single edit on the finished material
   docs/rooms-live-check.md` and provides no receipt
 - **THEN** the reply carries no evidence row
+
+#### Scenario: A Polish claim is still detected
+
+- **WHEN** a member writes `zapisałem raport w report.md` and provides no `HANDOFF` receipt
+- **THEN** the reply is marked `write declared without confirmation — no HANDOFF`
 
 #### Scenario: Receipts keep their verdicts
 

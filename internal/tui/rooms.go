@@ -479,7 +479,7 @@ func (m roomsModel) createFromPreset(p rooms.Preset) tea.Cmd {
 		if err != nil {
 			return roomsCreatedMsg{err: err}
 		}
-		if _, err := rooms.OrientationFromWorktree(p.Worktree).WithRoomDir(room.RoomID); err != nil {
+		if _, err := p.Orientation().WithRoomDir(room.RoomID); err != nil {
 			return roomsCreatedMsg{err: err}
 		}
 		notice := ""
@@ -596,17 +596,17 @@ func (m roomsModel) loadState() tea.Cmd {
 }
 
 // orientationFor resolves the project context a room's first message
-// carries: the predefined room's worktree when the room was seated from
-// one, else the Orca terminal this TUI runs in.
+// carries: the predefined room's project when the room was seated from
+// one, else the working directory this TUI runs in.
 func (m roomsModel) orientationFor(roomID string) rooms.Orientation {
 	if path, err := rooms.DefaultPresetsPath(); err == nil {
 		if store, err := rooms.LoadPresets(path); err == nil {
-			if p := store.Find(roomID); p != nil && strings.TrimSpace(p.Worktree) != "" {
-				return rooms.OrientationFromWorktree(p.Worktree)
+			if p := store.Find(roomID); p != nil {
+				return p.Orientation()
 			}
 		}
 	}
-	return rooms.OrientationFromEnv()
+	return rooms.DefaultOrientation()
 }
 
 func (m roomsModel) disband(roomID string) tea.Cmd {
@@ -848,7 +848,7 @@ func (m roomsModel) Update(msg tea.Msg) (roomsModel, tea.Cmd) {
 		}
 		// A pulse is the moderator's own message: its seq is where the new
 		// discussion starts, and ShouldPulse measures the next one from here.
-		if strings.HasPrefix(msg.text, "[Puls pokoju]") {
+		if strings.HasPrefix(msg.text, rooms.PulseMarker) {
 			m.lastPulseSeq = msg.seq
 		}
 		if m.openRoomID != "" {
@@ -1627,7 +1627,7 @@ func (m roomsModel) pulseRoom() (roomsModel, tea.Cmd) {
 			}
 		}
 	}
-	m.notice = "puls wyslany"
+	m.notice = "pulse sent"
 	m.lastPulseAt = now
 	return m, m.sendText(rooms.PulseTextWithBrief("", rooms.Board(claims), digest, m.quotedBriefDigest()))
 }
@@ -1640,17 +1640,17 @@ func (m roomsModel) pulseRoom() (roomsModel, tea.Cmd) {
 // zero answers. That is the failure this guard exists for.
 func (m roomsModel) pulseRefusal() string {
 	if m.working || len(m.activeStreams()) > 0 {
-		return "pokoj pracuje — puls po settle"
+		return "room is working — pulse after it settles"
 	}
 	newestUser, newestMember := m.newestMessageSeqs()
 	if newestMember <= newestUser {
-		return "puls wstrzymany — pokój nie odpowiedział jeszcze na twoje polecenie"
+		return "pulse held — the room has not answered your instruction yet"
 	}
 	if m.lastPulseSeq > 0 && m.lastPulseSeq >= newestUser {
-		return "puls już poszedł w tej rundzie"
+		return "pulse already sent this round"
 	}
 	if !rooms.ShouldPulse(true, m.newestSeq(), m.lastPulseSeq) {
-		return "puls wstrzymany — brak nowej aktywności"
+		return "pulse held — no new activity"
 	}
 	return ""
 }
@@ -2288,7 +2288,7 @@ func (m roomsModel) hint() string {
 		// The pulse key is advertised only where it acts: idle room, empty
 		// draft. Otherwise it would promise an action the key refuses.
 		if m.pulseReady() {
-			line += " · p puls"
+			line += " · p pulse"
 		}
 		return line + " · ↑↓/PgUp/PgDn/wheel scroll · End live · /help · /model · /export · /compact · /find · /cost · /rooms back"
 	}
@@ -2387,11 +2387,11 @@ func turnSpeaker(ev rooms.Event, roster []rooms.Member) string {
 func cancelledTurnRow(ev rooms.Event, roster []rooms.Member) string {
 	reason, _ := ev.Payload["reason"].(string)
 	if reason == "superseded_by_newer_user_event" {
-		reason = "nowsza wiadomość"
+		reason = "newer message"
 	}
 	handle := eventHandle(ev, roster)
 	if reason == "" {
-		return statusStyle.Render(fmt.Sprintf("  @%s — przerwano", handle))
+		return statusStyle.Render(fmt.Sprintf("  @%s — interrupted", handle))
 	}
-	return statusStyle.Render(fmt.Sprintf("  @%s — przerwano: %s", handle, reason))
+	return statusStyle.Render(fmt.Sprintf("  @%s — interrupted: %s", handle, reason))
 }

@@ -35,9 +35,9 @@ func TestRoomsV2_ActivityRowNamesTheAnsweringMember(t *testing.T) {
 func TestRoomsV2_ActivityDoesNotDuplicateADeltaStream(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = []rooms.Event{
-		{RoomID: "sztab", Seq: 1, Kind: "turn.started", Actor: rooms.Actor{Kind: "member", ID: "m1", Profile: "matt"}},
-		{RoomID: "sztab", Seq: 2, Kind: "message.member", Actor: rooms.Actor{Kind: "member", ID: "m1", Profile: "matt"},
-			Payload: map[string]any{"text": "Pracuje", "partial": true}},
+		{RoomID: "squad", Seq: 1, Kind: "turn.started", Actor: rooms.Actor{Kind: "member", ID: "m1", Profile: "matt"}},
+		{RoomID: "squad", Seq: 2, Kind: "message.member", Actor: rooms.Actor{Kind: "member", ID: "m1", Profile: "matt"},
+			Payload: map[string]any{"text": "Working", "partial": true}},
 	}
 	m.activity = []rooms.MemberActivity{{MemberID: "m1", Status: "running"}}
 
@@ -221,7 +221,7 @@ func TestRoomsV2_BlockedBannerClearsOnTheNextStatePoll(t *testing.T) {
 func TestRoomsV2_ActivitySkipsAnInterruptedMember(t *testing.T) {
 	m := v2Model(t)
 	m.activity = []rooms.MemberActivity{{MemberID: "m1", Status: "running"}}
-	m.interrupted = map[string]interruptedTurn{"matt": {Member: "matt", Text: "Pracuje", Reason: "connection lost"}}
+	m.interrupted = map[string]interruptedTurn{"matt": {Member: "matt", Text: "Working", Reason: "connection lost"}}
 
 	for _, row := range m.streamRows() {
 		if strings.Contains(ansi.Strip(row), "@matt") {

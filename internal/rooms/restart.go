@@ -13,7 +13,7 @@ const MaxRestartSummaryLines = 30
 
 // restartMarker opens the block, and tells the new room what kind of message
 // it is reading: background to absorb, not a question to answer.
-const restartMarker = "[przeniesienie pokoju — kontekst do przeczytania, nie pytanie; odpowiedzi pod tym blokiem]"
+const restartMarker = "[room hand-over — context to read, not a question; replies go below this block]"
 
 // RestartSummary is the block /restart with-summary posts as the new room's
 // first message: which room the roster came from, where that room's shared
@@ -26,15 +26,15 @@ const restartMarker = "[przeniesienie pokoju — kontekst do przeczytania, nie p
 func RestartSummary(oldRoomID, oldName, oldDir string, events []Event) string {
 	head := []string{restartMarker}
 	if name := strings.TrimSpace(oldName); name == "" || name == oldRoomID {
-		head = append(head, "pokój źródłowy: "+oldRoomID)
+		head = append(head, "source room: "+oldRoomID)
 	} else {
-		head = append(head, "pokój źródłowy: "+oldRoomID+" ("+name+")")
+		head = append(head, "source room: "+oldRoomID+" ("+name+")")
 	}
 	if dir := strings.TrimSpace(oldDir); dir != "" {
-		head = append(head, "katalog starego pokoju (stan: INDEX/ledger/pliki): "+dir)
+		head = append(head, "old room directory (state: INDEX/ledger/files): "+dir)
 		head = append(head, roomDirLines(dir)...)
 	}
-	head = append(head, "skrót transcriptu starego pokoju:")
+	head = append(head, "digest of the old room's transcript:")
 
 	// Whatever the header cost, the digest gets the lines that are left and
 	// never more than the budget as a whole.

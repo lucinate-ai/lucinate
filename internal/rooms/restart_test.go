@@ -26,20 +26,20 @@ import (
 
 func TestCreate_MintsAFreshIDWhenTheGatewayRefusesTheId(t *testing.T) {
 	s := tg.New(t, tg.DefaultOptions())
-	s.SetRoomIDConflict("room_id belongs to a disbanded room", "sztab")
+	s.SetRoomIDConflict("room_id belongs to a disbanded room", "squad")
 	c := dialGateway(t, s)
 	ctx := context.Background()
 	want := RosterFor([]string{"matt", "kowal"})
 
-	room, err := c.Create(ctx, "sztab", "Sztab", want)
+	room, err := c.Create(ctx, "squad", "Squad", want)
 	if err != nil {
 		t.Fatalf("Create with a refused id: %v", err)
 	}
-	if room.RoomID == "sztab" {
+	if room.RoomID == "squad" {
 		t.Fatal("Create echoed the refused id — nothing was created")
 	}
-	if !strings.HasPrefix(room.RoomID, "sztab-") {
-		t.Errorf("fresh id = %q, want it derived from the requested id (sztab-…)", room.RoomID)
+	if !strings.HasPrefix(room.RoomID, "squad-") {
+		t.Errorf("fresh id = %q, want it derived from the requested id (squad-…)", room.RoomID)
 	}
 	if len(room.Members) != len(want) {
 		t.Errorf("fresh roster = %d members, want the same %d", len(room.Members), len(want))
@@ -50,7 +50,7 @@ func TestCreate_MintsAFreshIDWhenTheGatewayRefusesTheId(t *testing.T) {
 
 	// The minted id must be reusable: the next start adopts it rather than
 	// minting yet another room.
-	again, err := c.Create(ctx, room.RoomID, "Sztab", want)
+	again, err := c.Create(ctx, room.RoomID, "Squad", want)
 	if err != nil {
 		t.Fatalf("re-Create with the minted id: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestCreate_GivesUpAfterTheAttemptBudget(t *testing.T) {
 	s.SetRoomIDConflictAll("room_id belongs to a disbanded room")
 	c := dialGateway(t, s)
 
-	_, err := c.Create(context.Background(), "sztab", "Sztab", RosterFor([]string{"matt", "kowal"}))
+	_, err := c.Create(context.Background(), "squad", "Squad", RosterFor([]string{"matt", "kowal"}))
 	if err == nil {
 		t.Fatal("Create against a gateway that refuses every id = nil error, want the refusal surfaced")
 	}
@@ -124,7 +124,7 @@ func TestFreshRoomID_StaysARoomID(t *testing.T) {
 func TestUpdatePresetRoomID_RepointsThePresetAndKeepsTheRoster(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rooms.json")
 	store := PresetStore{}
-	if err := store.Add(Preset{Name: "Sztab", RoomID: "sztab", ThreadID: "main",
+	if err := store.Add(Preset{Name: "Squad", RoomID: "squad", ThreadID: "main",
 		Members: []Member{member("m1", "matt", "matt"), member("m2", "kowal", "kowal")}}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestUpdatePresetRoomID_RepointsThePresetAndKeepsTheRoster(t *testing.T) {
 		t.Fatalf("SavePresets: %v", err)
 	}
 
-	changed, err := UpdatePresetRoomID(path, "Sztab", "sztab-190530")
+	changed, err := UpdatePresetRoomID(path, "Squad", "squad-190530")
 	if err != nil {
 		t.Fatalf("UpdatePresetRoomID: %v", err)
 	}
@@ -143,12 +143,12 @@ func TestUpdatePresetRoomID_RepointsThePresetAndKeepsTheRoster(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadPresets: %v", err)
 	}
-	got := again.Find("sztab-190530")
+	got := again.Find("squad-190530")
 	if got == nil {
-		got = again.Find("Sztab")
+		got = again.Find("Squad")
 	}
-	if got == nil || got.RoomID != "sztab-190530" {
-		t.Fatalf("preset after update = %+v, want RoomID sztab-190530", got)
+	if got == nil || got.RoomID != "squad-190530" {
+		t.Fatalf("preset after update = %+v, want RoomID squad-190530", got)
 	}
 	if len(got.Members) != 2 {
 		t.Errorf("roster after update = %d members, want the 2 it had", len(got.Members))
@@ -159,7 +159,7 @@ func TestUpdatePresetRoomID_NoOpsWhenNothingNeedsChanging(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "rooms.json")
 
-	if changed, err := UpdatePresetRoomID(path, "Sztab", "sztab-190530"); err != nil || changed {
+	if changed, err := UpdatePresetRoomID(path, "Squad", "squad-190530"); err != nil || changed {
 		t.Errorf("missing file: (changed, err) = (%v, %v), want (false, nil)", changed, err)
 	}
 	if _, err := os.Stat(path); err == nil {
@@ -167,17 +167,17 @@ func TestUpdatePresetRoomID_NoOpsWhenNothingNeedsChanging(t *testing.T) {
 	}
 
 	store := PresetStore{}
-	if err := store.Add(Preset{Name: "Sztab", RoomID: "sztab",
+	if err := store.Add(Preset{Name: "Squad", RoomID: "squad",
 		Members: []Member{member("m1", "matt", "matt"), member("m2", "kowal", "kowal")}}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	if err := SavePresets(path, store); err != nil {
 		t.Fatalf("SavePresets: %v", err)
 	}
-	if changed, err := UpdatePresetRoomID(path, "Sztab", "sztab"); err != nil || changed {
+	if changed, err := UpdatePresetRoomID(path, "Squad", "squad"); err != nil || changed {
 		t.Errorf("same id: (changed, err) = (%v, %v), want (false, nil)", changed, err)
 	}
-	if changed, err := UpdatePresetRoomID(path, "nie-ma-go", "whatever"); err != nil || changed {
+	if changed, err := UpdatePresetRoomID(path, "not-there", "whatever"); err != nil || changed {
 		t.Errorf("unknown preset: (changed, err) = (%v, %v), want (false, nil)", changed, err)
 	}
 }
@@ -186,42 +186,42 @@ func TestUpdatePresetRoomID_NoOpsWhenNothingNeedsChanging(t *testing.T) {
 
 func TestRestartSummary_CarriesOldRoomStateWithinTheLineBudget(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "INDEX.md"), []byte("stan prac"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "INDEX.md"), []byte("work status"), 0o644); err != nil {
 		t.Fatalf("write INDEX: %v", err)
 	}
 	var events []Event
 	for i := 1; i <= 40; i++ {
-		ev := Event{RoomID: "stary-pokoj", Seq: i, Kind: "message.user",
-			Payload: map[string]any{"text": "wiadomość numer " + itoaSmall(i)}}
+		ev := Event{RoomID: "old-room", Seq: i, Kind: "message.user",
+			Payload: map[string]any{"text": "message number " + itoaSmall(i)}}
 		if i%2 == 0 {
 			ev.Kind = "message.member"
 			ev.Actor = Actor{Kind: "member", Profile: "matt", DisplayName: "matt"}
-			ev.Payload = map[string]any{"text": "decyzja: trzymamy " + itoaSmall(i)}
+			ev.Payload = map[string]any{"text": "decision: we keep " + itoaSmall(i)}
 		}
 		events = append(events, ev)
 	}
 
-	out := RestartSummary("stary-pokoj", "Stary pokój", dir, events)
+	out := RestartSummary("old-room", "Old room", dir, events)
 	if lines := strings.Split(out, "\n"); len(lines) > MaxRestartSummaryLines {
 		t.Errorf("summary = %d lines, budget is %d", len(lines), MaxRestartSummaryLines)
 	}
-	for _, want := range []string{"stary-pokoj", dir, "INDEX.md"} {
+	for _, want := range []string{"old-room", dir, "INDEX.md"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary does not carry %q:\n%s", want, out)
 		}
 	}
 	// The digest quotes the transcript instead of interpreting it.
-	if !strings.Contains(out, "wiadomość numer") || !strings.Contains(out, "decyzja") {
+	if !strings.Contains(out, "message number") || !strings.Contains(out, "decision") {
 		t.Errorf("summary has no digest of the old transcript:\n%s", out)
 	}
 }
 
 func TestRestartSummary_IsUsableWithoutHistoryOrDirectory(t *testing.T) {
-	out := RestartSummary("stary-pokoj", "", "", nil)
+	out := RestartSummary("old-room", "", "", nil)
 	if strings.TrimSpace(out) == "" {
 		t.Fatal("an empty history must still produce a hand-over block")
 	}
-	if !strings.Contains(out, "stary-pokoj") {
+	if !strings.Contains(out, "old-room") {
 		t.Errorf("summary does not name the old room:\n%s", out)
 	}
 	if lines := strings.Split(out, "\n"); len(lines) > MaxRestartSummaryLines {

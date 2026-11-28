@@ -16,7 +16,7 @@ func TestState_ReportsLiveMemberActivity(t *testing.T) {
 	c := dialGateway(t, s)
 	s.SetMemberActivity("matt", "kowal")
 
-	state, err := c.State(context.Background(), "sztab")
+	state, err := c.State(context.Background(), "squad")
 	if err != nil {
 		t.Fatalf("State: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestState_DecodesAPendingApproval(t *testing.T) {
 	c := dialGateway(t, s)
 	s.SetPendingApproval("kowal", "req-7")
 
-	state, err := c.State(context.Background(), "sztab")
+	state, err := c.State(context.Background(), "squad")
 	if err != nil {
 		t.Fatalf("State: %v", err)
 	}
@@ -57,11 +57,11 @@ func TestApprove_SendsTheExactCoordinates(t *testing.T) {
 	s.SetPendingApproval("kowal", "req-7")
 	ctx := context.Background()
 
-	state, err := c.State(ctx, "sztab")
+	state, err := c.State(ctx, "squad")
 	if err != nil {
 		t.Fatalf("State: %v", err)
 	}
-	if err := c.Approve(ctx, "sztab", state.DriverStatus.PendingActions[0], "once"); err != nil {
+	if err := c.Approve(ctx, "squad", state.DriverStatus.PendingActions[0], "once"); err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
 	if got := s.ApproveCalls(); len(got) != 1 || got[0] != "kowal=once" {
@@ -69,7 +69,7 @@ func TestApprove_SendsTheExactCoordinates(t *testing.T) {
 	}
 	// The action is gone, so a second attempt must be refused by the gateway
 	// rather than silently re-approving something that no longer exists.
-	if err := c.Approve(ctx, "sztab", state.DriverStatus.PendingActions[0], "once"); err == nil {
+	if err := c.Approve(ctx, "squad", state.DriverStatus.PendingActions[0], "once"); err == nil {
 		t.Fatal("a stale approval was accepted")
 	}
 }
@@ -79,12 +79,12 @@ func TestApprove_RefusesBeforeDiallingWhenTheActionIsNotAnApproval(t *testing.T)
 	c := dialGateway(t, s)
 	s.SetPendingRetry("matt")
 
-	state, err := c.State(context.Background(), "sztab")
+	state, err := c.State(context.Background(), "squad")
 	if err != nil {
 		t.Fatalf("State: %v", err)
 	}
 	action := state.DriverStatus.PendingActions[0]
-	if err := c.Approve(context.Background(), "sztab", action, "once"); err == nil {
+	if err := c.Approve(context.Background(), "squad", action, "once"); err == nil {
 		t.Fatal("approving a retry action should be refused")
 	}
 	if got := s.ApproveCalls(); len(got) != 0 {
@@ -98,11 +98,11 @@ func TestRetry_SendsTheTaskCoordinates(t *testing.T) {
 	s.SetPendingRetry("matt")
 	ctx := context.Background()
 
-	state, err := c.State(ctx, "sztab")
+	state, err := c.State(ctx, "squad")
 	if err != nil {
 		t.Fatalf("State: %v", err)
 	}
-	if err := c.Retry(ctx, "sztab", state.DriverStatus.PendingActions[0]); err != nil {
+	if err := c.Retry(ctx, "squad", state.DriverStatus.PendingActions[0]); err != nil {
 		t.Fatalf("Retry: %v", err)
 	}
 	if got := s.RetryCalls(); len(got) != 1 || got[0] != "matt" {
@@ -114,7 +114,7 @@ func TestStop_ReportsHowManyTurnsWereCancelled(t *testing.T) {
 	s := tg.New(t, tg.DefaultOptions())
 	c := dialGateway(t, s)
 
-	n, err := c.Stop(context.Background(), "sztab")
+	n, err := c.Stop(context.Background(), "squad")
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}

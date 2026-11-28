@@ -6,25 +6,25 @@ import (
 )
 
 func TestPulseText_IsDeterministicAndAsksForAnOpinion(t *testing.T) {
-	board := "w toku: api (@ania)"
-	first := PulseText("  dociągnąć API ", board)
-	second := PulseText("  dociągnąć API ", board)
+	board := "in progress: api (@ania)"
+	first := PulseText("  finish the API ", board)
+	second := PulseText("  finish the API ", board)
 
 	if first != second {
 		t.Fatalf("PulseText is not deterministic:\n%q\n%q", first, second)
 	}
-	if !strings.Contains(first, "[Puls pokoju] dociągnąć API") {
+	if !strings.Contains(first, "[Room pulse] finish the API") {
 		t.Errorf("goal is not trimmed into the header:\n%s", first)
 	}
-	for _, want := range []string{"(1) twoje stanowisko", "(2) czego nie wiesz", "(3) co bierzesz"} {
+	for _, want := range []string{"(1) your position", "(2) what you do not know", "(3) what you are taking on"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("pulse is missing %q:\n%s", want, first)
 		}
 	}
-	if !strings.Contains(first, "Nie wykonuj pracy w tej rundzie") {
+	if !strings.Contains(first, "Do no work in this round") {
 		t.Errorf("pulse does not forbid work:\n%s", first)
 	}
-	if !strings.Contains(first, "Tablica robot:\n"+board) {
+	if !strings.Contains(first, "Work board:\n"+board) {
 		t.Errorf("pulse does not include the board:\n%s", first)
 	}
 }
@@ -32,10 +32,10 @@ func TestPulseText_IsDeterministicAndAsksForAnOpinion(t *testing.T) {
 func TestPulseText_EmptyGoalAndBoardDefaults(t *testing.T) {
 	empty := PulseText("", "")
 
-	if !strings.HasPrefix(empty, "[Puls pokoju] co dalej\n\n") {
-		t.Errorf("empty goal did not fall back to co dalej:\n%s", empty)
+	if !strings.HasPrefix(empty, "[Room pulse] what next\n\n") {
+		t.Errorf("empty goal did not fall back to what next:\n%s", empty)
 	}
-	if strings.Contains(empty, "Tablica robot:") {
+	if strings.Contains(empty, "Work board:") {
 		t.Errorf("empty board should omit the table header:\n%s", empty)
 	}
 	if !strings.HasSuffix(empty, pulseAsk) {
@@ -55,10 +55,10 @@ func TestPulseTextCarriesTheRefreshedBriefDigest(t *testing.T) {
 	}
 
 	changed := PulseTextWithBrief("", "", newDigest, oldDigest)
-	if !strings.Contains(changed, "brief sha="+newDigest+" — odświeżony, przeczytaj ponownie") {
+	if !strings.Contains(changed, "brief sha="+newDigest+" — refreshed, read it again") {
 		t.Errorf("changed digest missing the refresh line:\n%s", changed)
 	}
-	if !strings.HasPrefix(changed, "[Puls pokoju]") || !strings.HasSuffix(changed, pulseAsk) {
+	if !strings.HasPrefix(changed, PulseMarker) || !strings.HasSuffix(changed, pulseAsk) {
 		t.Errorf("the refresh line broke the pulse's shape:\n%s", changed)
 	}
 

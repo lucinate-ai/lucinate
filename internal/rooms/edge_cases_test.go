@@ -21,23 +21,23 @@ func TestW1_MentionGrammarEdgeCases(t *testing.T) {
 		text string
 		want []string
 	}{
-		{name: "mid-sentence", text: "hej @matt sprawdz to", want: []string{"matt"}},
-		{name: "two different handles", text: "@matt @kowal oboje proszeni", want: []string{"matt", "kowal"}},
+		{name: "mid-sentence", text: "hey @matt check this", want: []string{"matt"}},
+		{name: "two different handles", text: "@matt @kowal both asked", want: []string{"matt", "kowal"}},
 		{name: "same handle twice", text: "@matt @matt", want: []string{"matt", "matt"}},
-		{name: "longer word than the handle", text: "@mattxyz hej", want: []string{"mattxyz"}},
-		{name: "typo", text: "@mat hej", want: []string{"mat"}},
-		{name: "trailing punctuation", text: "@matt, prosze", want: []string{"matt"}},
+		{name: "longer word than the handle", text: "@mattxyz hey", want: []string{"mattxyz"}},
+		{name: "typo", text: "@mat hey", want: []string{"mat"}},
+		{name: "trailing punctuation", text: "@matt, please", want: []string{"matt"}},
 		{name: "wrapped in brackets", text: "(@matt)", want: []string{"matt"}},
 		{name: "dotted handle", text: "@hermes.lead ok", want: []string{"hermes.lead"}},
 		{name: "colon handle", text: "@agent:2 ok", want: []string{"agent:2"}},
 		// The grammar stops at the first character outside [A-Za-z0-9._:-],
 		// so a unicode handle is truncated to its ASCII prefix. Nothing local
 		// can fix that: the same truncation decides routing on the gateway.
-		{name: "unicode handle truncates", text: "@młody hej", want: []string{"m"}},
-		{name: "bare at", text: "hej @ ty", want: nil},
+		{name: "unicode handle truncates", text: "@björn hey", want: []string{"bj"}},
+		{name: "bare at", text: "hey @ you", want: nil},
 		{name: "second at is glued to the first", text: "@matt@kowal", want: []string{"matt"}},
-		{name: "email address", text: "napisz na kowal@example.com", want: nil},
-		{name: "leading underscore is not a mention", text: "@_matt hej", want: nil},
+		{name: "email address", text: "write to kowal@example.com", want: nil},
+		{name: "leading underscore is not a mention", text: "@_matt hey", want: nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,7 +72,7 @@ func TestW1_MessageThatIsOnlyAMentionStillRoutes(t *testing.T) {
 // wins" — neither, both are mentioned.
 func TestW1_TwoHandlesAddressBothMembers(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal", "olesno"})
-	got, next := Route("@matt @kowal raport?", roster, RouteRoundRobin, "", 2)
+	got, next := Route("@matt @kowal report?", roster, RouteRoundRobin, "", 2)
 
 	if len(got.Targets) != 2 {
 		t.Fatalf("targets = %+v, want both mentioned members", got.Targets)
@@ -80,7 +80,7 @@ func TestW1_TwoHandlesAddressBothMembers(t *testing.T) {
 	if got.Targets[0].Profile != "matt" || got.Targets[1].Profile != "kowal" {
 		t.Errorf("targets = %+v, want matt then kowal in the order written", got.Targets)
 	}
-	if got.Text != "@matt @kowal raport?" {
+	if got.Text != "@matt @kowal report?" {
 		t.Errorf("text = %q, want it unchanged", got.Text)
 	}
 	if next != 2 {
@@ -95,7 +95,7 @@ func TestW1_TwoHandlesAddressBothMembers(t *testing.T) {
 // roster: it goes out as written and the user is told.
 func TestW1_TypoAndUnknownHandlesAreReportedNotSwallowed(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal"})
-	for _, text := range []string{"@mat hej", "@ghost hej", "@mattxyz hej"} {
+	for _, text := range []string{"@mat hey", "@ghost hey", "@mattxyz hey"} {
 		got, _ := Route(text, roster, RouteBroadcast, "", 0)
 		if got.Text != text {
 			t.Errorf("%q: text = %q, want it untouched", text, got.Text)
@@ -115,16 +115,16 @@ func TestW1_TypoAndUnknownHandlesAreReportedNotSwallowed(t *testing.T) {
 // The roster's own handles never look like a truncated unicode mention, so the
 // truncation cannot address the wrong member by accident.
 func TestW1_DerivedHandlesAreNeverATruncatedUnicodePrefix(t *testing.T) {
-	handle := HandleFor("młody")
-	if handle == "m" {
+	handle := HandleFor("björn")
+	if handle == "bj" {
 		t.Fatal("HandleFor produced a bare ASCII prefix — a truncated unicode mention would hit the wrong member")
 	}
-	roster := RosterFor([]string{"młody", "matt"})
-	mentions := ParseMentions("@młody hej")
-	if len(mentions) != 1 || mentions[0].Handle != "m" {
-		t.Fatalf("mentions = %+v, want the documented truncation to %q", mentions, "m")
+	roster := RosterFor([]string{"björn", "matt"})
+	mentions := ParseMentions("@björn hey")
+	if len(mentions) != 1 || mentions[0].Handle != "bj" {
+		t.Fatalf("mentions = %+v, want the documented truncation to %q", mentions, "bj")
 	}
-	if FindMember(roster, "m") != nil {
+	if FindMember(roster, "bj") != nil {
 		t.Error("the truncated mention resolved to a member; it must be reported as unknown instead")
 	}
 }
@@ -137,10 +137,10 @@ func TestW1_InterleavedStreamsStayPerMember(t *testing.T) {
 	events := []Event{
 		stEvent(1, "turn.started", "matt", nil),
 		stEvent(2, "turn.started", "kowal", nil),
-		stEvent(3, "message.member.delta", "matt", map[string]any{"text": "matt: raz"}),
-		stEvent(4, "message.member.delta", "kowal", map[string]any{"text": "kowal: raz"}),
-		stEvent(5, "message.member.delta", "matt", map[string]any{"text": "matt: raz dwa"}),
-		stEvent(6, "message.member.delta", "kowal", map[string]any{"text": "kowal: raz dwa"}),
+		stEvent(3, "message.member.delta", "matt", map[string]any{"text": "matt: one"}),
+		stEvent(4, "message.member.delta", "kowal", map[string]any{"text": "kowal: one"}),
+		stEvent(5, "message.member.delta", "matt", map[string]any{"text": "matt: one two"}),
+		stEvent(6, "message.member.delta", "kowal", map[string]any{"text": "kowal: one two"}),
 	}
 	streams := StreamsFor(events)
 	if len(streams) != 2 {
@@ -150,10 +150,10 @@ func TestW1_InterleavedStreamsStayPerMember(t *testing.T) {
 	for _, s := range streams {
 		byMember[s.Member] = s
 	}
-	if byMember["matt"].Text != "matt: raz dwa" {
+	if byMember["matt"].Text != "matt: one two" {
 		t.Errorf("matt text = %q, want only his own fragments", byMember["matt"].Text)
 	}
-	if byMember["kowal"].Text != "kowal: raz dwa" {
+	if byMember["kowal"].Text != "kowal: one two" {
 		t.Errorf("kowal text = %q, want only his own fragments", byMember["kowal"].Text)
 	}
 	if len(ActiveStreams(events)) != 2 {
@@ -161,7 +161,7 @@ func TestW1_InterleavedStreamsStayPerMember(t *testing.T) {
 	}
 
 	// One settles: the other keeps streaming.
-	settled := append(events, stEvent(7, "message.member", "kowal", map[string]any{"text": "kowal: gotowe"}))
+	settled := append(events, stEvent(7, "message.member", "kowal", map[string]any{"text": "kowal: done"}))
 	active := ActiveStreams(settled)
 	if len(active) != 1 || active[0].Member != "matt" {
 		t.Fatalf("active = %+v, want only matt in flight", active)
@@ -173,8 +173,8 @@ func TestW1_InterleavedStreamsStayPerMember(t *testing.T) {
 func TestW1_DeltaAfterFinalDoesNotResurrectTheTurn(t *testing.T) {
 	events := []Event{
 		stEvent(1, "turn.started", "matt", nil),
-		stEvent(2, "message.member", "matt", map[string]any{"text": "gotowe"}),
-		stEvent(3, "message.member.delta", "matt", map[string]any{"text": "gotowe"}),
+		stEvent(2, "message.member", "matt", map[string]any{"text": "done"}),
+		stEvent(3, "message.member.delta", "matt", map[string]any{"text": "done"}),
 	}
 	if active := ActiveStreams(events); len(active) != 0 {
 		t.Fatalf("active = %+v, want none — the turn already settled", active)
@@ -186,12 +186,12 @@ func TestW1_DeltaAfterFinalDoesNotResurrectTheTurn(t *testing.T) {
 }
 
 func TestW1_FinalWithoutAnyDeltaStillSettlesWithItsText(t *testing.T) {
-	events := []Event{stEvent(1, "message.member", "matt", map[string]any{"text": "bez streamu"})}
+	events := []Event{stEvent(1, "message.member", "matt", map[string]any{"text": "no stream"})}
 	streams := StreamsFor(events)
 	if len(streams) != 1 {
 		t.Fatalf("streams = %+v, want one", streams)
 	}
-	if streams[0].Text != "bez streamu" || !streams[0].Settled || streams[0].Empty {
+	if streams[0].Text != "no stream" || !streams[0].Settled || streams[0].Empty {
 		t.Errorf("stream = %+v, want the text and a settled, non-empty turn", streams[0])
 	}
 	if len(ActiveStreams(events)) != 0 {
@@ -266,9 +266,9 @@ func TestW1_LocalSummaryOfANonConversationSaysSo(t *testing.T) {
 // ── (d) export ───────────────────────────────────────────────────────────────
 
 func TestW1_ExportOfAnEmptyConversationIsStillWellFormed(t *testing.T) {
-	opts := exportOpts("r1", "Sztab", nil, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC))
+	opts := exportOpts("r1", "Squad", nil, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC))
 	md := ExportMarkdown(nil, opts)
-	if !strings.Contains(md, "# Sztab") || !strings.Contains(md, "## Transcript") {
+	if !strings.Contains(md, "# Squad") || !strings.Contains(md, "## Transcript") {
 		t.Errorf("markdown = %q, want a document with the empty transcript section", md)
 	}
 	if !strings.Contains(md, "_no events_") || !strings.Contains(md, "_no members_") {
@@ -293,10 +293,10 @@ func TestW1_ExportOfAnEmptyConversationIsStillWellFormed(t *testing.T) {
 	}
 }
 
-func TestW1_ExportPreservesPolishTextAndEmoji(t *testing.T) {
-	const text = "Zażółć gęślą jaźń — 🚀 100% ✓ „cudzysłów”"
+func TestW1_ExportPreservesNonASCIITextAndEmoji(t *testing.T) {
+	const text = "Ærøskøbing naïve café — 🚀 100% ✓ “quotes”"
 	events := []Event{cpMsg(1, "message.member", "matt", text)}
-	opts := exportOpts("r1", "Sztab", []Member{mp("m1", "matt", "matt")}, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC))
+	opts := exportOpts("r1", "Squad", []Member{mp("m1", "matt", "matt")}, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC))
 
 	md := ExportMarkdown(events, opts)
 	if !strings.Contains(md, text) {
@@ -323,7 +323,7 @@ func TestW1_ExportPreservesPolishTextAndEmoji(t *testing.T) {
 
 func TestW1_ExportIsDeterministicForAFixedTimestamp(t *testing.T) {
 	events := compactConversation(6)
-	opts := exportOpts("r1", "Sztab", []Member{mp("m1", "matt", "matt")}, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC))
+	opts := exportOpts("r1", "Squad", []Member{mp("m1", "matt", "matt")}, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC))
 
 	a, err := ExportJSON(events, opts)
 	if err != nil {

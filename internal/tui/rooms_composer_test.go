@@ -80,7 +80,7 @@ func TestRoomsComposer_TenLineDraftShowsSixRowsAndAnOverflowMarker(t *testing.T)
 	m.width, m.height = 80, 24
 	lines := make([]string, 10)
 	for i := range lines {
-		lines[i] = fmt.Sprintf("linia%d", i+1)
+		lines[i] = fmt.Sprintf("line%d", i+1)
 	}
 	m.composer = strings.Join(lines, "\n")
 
@@ -95,7 +95,7 @@ func TestRoomsComposer_TenLineDraftShowsSixRowsAndAnOverflowMarker(t *testing.T)
 	if !strings.Contains(box[0], "[10 lines") {
 		t.Fatalf("top row = %q, want the pasted document's size summary", box[0])
 	}
-	for i, want := range []string{"linia5", "linia6", "linia7", "linia8", "linia9", "linia10"} {
+	for i, want := range []string{"line5", "line6", "line7", "line8", "line9", "line10"} {
 		if !strings.Contains(box[i+1], want) {
 			t.Fatalf("row %d = %q, want %s", i+1, box[i+1], want)
 		}
@@ -111,7 +111,7 @@ func TestRoomsComposer_TranscriptBudgetFollowsTheBoxHeight(t *testing.T) {
 
 	lines := make([]string, 10)
 	for i := range lines {
-		lines[i] = fmt.Sprintf("linia%d", i+1)
+		lines[i] = fmt.Sprintf("line%d", i+1)
 	}
 	m.composer = strings.Join(lines, "\n")
 	grown := m.transcriptRows()
@@ -176,7 +176,7 @@ func TestRoomsComposer_CursorFollowsTheWrappedTail(t *testing.T) {
 func TestRoomsComposer_CancelledTurnRendersAnAnnotation(t *testing.T) {
 	m := transcriptWith(0)
 	ev := rooms.Event{
-		RoomID: "sztab-kowal", Seq: 99, EventID: "cancel1", Kind: "turn.cancelled",
+		RoomID: "squad-kowal", Seq: 99, EventID: "cancel1", Kind: "turn.cancelled",
 		Actor:   rooms.Actor{Kind: "member", ID: "m1", Profile: "matt", DisplayName: "matt"},
 		Payload: map[string]any{"reason": "superseded_by_newer_user_event"},
 	}
@@ -185,7 +185,7 @@ func TestRoomsComposer_CancelledTurnRendersAnAnnotation(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatalf("turn.cancelled rendered %d rows, want 1: %q", len(lines), lines)
 	}
-	for _, want := range []string{"@matt", "przerwano", "nowsza wiadomość"} {
+	for _, want := range []string{"@matt", "interrupted", "newer message"} {
 		if !strings.Contains(lines[0], want) {
 			t.Errorf("cancelled row %q missing %q", lines[0], want)
 		}
@@ -200,7 +200,7 @@ func TestRoomsComposer_CancelledTurnRendersAnAnnotation(t *testing.T) {
 		t.Fatalf("transcriptLines grew by %d, want 1 (the cancelled row is counted)", after-before)
 	}
 	view := ansi.Strip(m.View())
-	if !strings.Contains(view, "przerwano") {
+	if !strings.Contains(view, "interrupted") {
 		t.Fatalf("the cancelled turn is not in the rendered transcript:\n%s", view)
 	}
 }

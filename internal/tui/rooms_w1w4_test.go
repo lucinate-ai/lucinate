@@ -64,20 +64,20 @@ func TestRoomsW1_MentionEdgesThroughTheModel(t *testing.T) {
 		wantText  string
 		wantNote  string
 	}{
-		{name: "mid-sentence", text: "hej @matt sprawdz to", wantText: "hej @matt sprawdz to", wantNote: "addressed to @matt"},
-		{name: "two handles", text: "@matt @kowal oboje", wantText: "@matt @kowal oboje", wantNote: "addressed to @matt @kowal"},
-		{name: "typo", text: "@mat hej", wantText: "@mat hej", wantNote: "unknown handle @mat"},
-		{name: "glued to a word", text: "@mattxyz hej", wantText: "@mattxyz hej", wantNote: "unknown handle @mattxyz"},
+		{name: "mid-sentence", text: "hey @matt check this", wantText: "hey @matt check this", wantNote: "addressed to @matt"},
+		{name: "two handles", text: "@matt @kowal both", wantText: "@matt @kowal both", wantNote: "addressed to @matt @kowal"},
+		{name: "typo", text: "@mat hey", wantText: "@mat hey", wantNote: "unknown handle @mat"},
+		{name: "glued to a word", text: "@mattxyz hey", wantText: "@mattxyz hey", wantNote: "unknown handle @mattxyz"},
 		{name: "only a handle", text: "@matt", wantText: "@matt", wantNote: "addressed to @matt"},
-		{name: "unicode truncates", text: "@młody hej", wantText: "@młody hej", wantNote: "unknown handle @m"},
-		{name: "at all", text: "@all raport", wantText: "@all raport", wantNote: "whole roster"},
+		{name: "unicode truncates", text: "@björn hey", wantText: "@björn hey", wantNote: "unknown handle @bj"},
+		{name: "at all", text: "@all report", wantText: "@all report", wantNote: "whole roster"},
 		{name: "broadcast prefix in moderator mode", mode: rooms.RouteModerator, moderator: "kowal",
 			text: "status?", wantText: "@kowal status?", wantNote: "moderator @kowal"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			m := v2Model(t)
-			m.prefs.Set("sztab", rooms.RoomPrefs{Mode: string(tc.mode), Moderator: tc.moderator})
+			m.prefs.Set("squad", rooms.RoomPrefs{Mode: string(tc.mode), Moderator: tc.moderator})
 
 			routed, note, _ := m.routeOutgoing(tc.text)
 			if routed != tc.wantText {
@@ -95,9 +95,9 @@ func TestRoomsW1_MentionEdgesThroughTheModel(t *testing.T) {
 func TestRoomsW1_InterruptedReplyStaysVisibleAndMarksItself(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = []rooms.Event{
-		v2Event(1, "message.user", "", "co robimy?"),
+		v2Event(1, "message.user", "", "what are we doing?"),
 		v2Event(2, "turn.started", "matt", ""),
-		v2Event(3, "message.member.delta", "matt", "Zacząłem analizować"),
+		v2Event(3, "message.member.delta", "matt", "Started analysing"),
 	}
 	m.since, m.page.LatestSeq = 3, 3
 	m.working = true
@@ -116,7 +116,7 @@ func TestRoomsW1_InterruptedReplyStaysVisibleAndMarksItself(t *testing.T) {
 	if !strings.Contains(rows, "interrupted") || !strings.Contains(rows, "matt") {
 		t.Fatalf("interrupted rows = %q, want the member and the interruption named", rows)
 	}
-	if !strings.Contains(rows, "Zacząłem analizować") {
+	if !strings.Contains(rows, "Started analysing") {
 		t.Errorf("interrupted rows = %q, want the partial text that did arrive", rows)
 	}
 	if !strings.Contains(ansi.Strip(next.View()), "reply interrupted") {
@@ -133,7 +133,7 @@ func TestRoomsW1_InterruptionMarkerClearsOnlyOnSomethingNew(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = []rooms.Event{
 		v2Event(1, "turn.started", "matt", ""),
-		v2Event(2, "message.member.delta", "matt", "pół zdania"),
+		v2Event(2, "message.member.delta", "matt", "half a sentence"),
 	}
 	m.since, m.page.LatestSeq = 2, 2
 
@@ -146,7 +146,7 @@ func TestRoomsW1_InterruptionMarkerClearsOnlyOnSomethingNew(t *testing.T) {
 	// nothing about the turn, so the marker must survive.
 	replay := m
 	replay, _ = replay.Update(roomsLogMsg{page: rooms.LogPage{
-		Events:    []rooms.Event{v2Event(2, "message.member.delta", "matt", "pół zdania")},
+		Events:    []rooms.Event{v2Event(2, "message.member.delta", "matt", "half a sentence")},
 		Cursor:    2,
 		LatestSeq: 2,
 	}})
@@ -157,7 +157,7 @@ func TestRoomsW1_InterruptionMarkerClearsOnlyOnSomethingNew(t *testing.T) {
 	// A member answering again does clear it.
 	resumed := replay
 	resumed, _ = resumed.Update(roomsLogMsg{page: rooms.LogPage{
-		Events:    []rooms.Event{v2Event(3, "message.member", "matt", "skończone po wznowieniu")},
+		Events:    []rooms.Event{v2Event(3, "message.member", "matt", "finished after resuming")},
 		Cursor:    3,
 		LatestSeq: 3,
 	}})
@@ -190,7 +190,7 @@ func TestRoomsW4_LongTranscriptStaysWindowedAndScrollable(t *testing.T) {
 		if i%5 == 0 {
 			kind, profile = "message.user", ""
 		}
-		m.page.Events = append(m.page.Events, v2Event(i, kind, profile, fmt.Sprintf("linia %d treści rozmowy", i)))
+		m.page.Events = append(m.page.Events, v2Event(i, kind, profile, fmt.Sprintf("line %d of the conversation", i)))
 	}
 
 	out := m.View()
@@ -201,7 +201,7 @@ func TestRoomsW4_LongTranscriptStaysWindowedAndScrollable(t *testing.T) {
 	if !strings.Contains(plain, "earlier line(s) hidden") {
 		t.Errorf("the view must say how much is hidden:\n%s", plain)
 	}
-	if !strings.Contains(plain, "linia 150") {
+	if !strings.Contains(plain, "line 150 of") {
 		t.Errorf("the newest message must stay visible:\n%s", plain)
 	}
 
@@ -216,7 +216,7 @@ func TestRoomsW4_LongTranscriptStaysWindowedAndScrollable(t *testing.T) {
 	}
 	oldest := m
 	oldest, _ = oldest.scrollTranscript(len(oldest.transcriptLines()) * 2)
-	if !strings.Contains(ansi.Strip(oldest.View()), "linia 1 treści") {
+	if !strings.Contains(ansi.Strip(oldest.View()), "line 1 of the") {
 		t.Errorf("scrolling to the top must reach the first message:\n%s", ansi.Strip(oldest.View()))
 	}
 	if got := strings.Count(oldest.View(), "\n"); got > m.height {
@@ -248,7 +248,7 @@ func TestRoomsW1_InitLoadsPresetsRoomsAndProfiles(t *testing.T) {
 	if !m.loaded {
 		t.Fatalf("Init did not finish loading (err=%v)", m.err)
 	}
-	if len(m.live) != 1 || m.live[0].RoomID != "sztab" {
+	if len(m.live) != 1 || m.live[0].RoomID != "squad" {
 		t.Fatalf("live rooms = %+v, want the fake gateway's room", m.live)
 	}
 	if m.err != nil {
@@ -346,7 +346,7 @@ func TestRoomsW1_SavePresetFromTheBrowseList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading the preset store: %v", err)
 	}
-	if store.Find("Sztab Kowal") == nil {
+	if store.Find("Squad Kowal") == nil {
 		t.Fatalf("presets = %+v, want the saved room", store.Presets)
 	}
 }
@@ -355,7 +355,7 @@ func TestRoomsW1_DisbandFromTheBrowseList(t *testing.T) {
 	s := tg.New(t, tg.DefaultOptions())
 	m := w1GatewayModel(t, s)
 	m.loaded = true
-	m.live = []rooms.Room{liveRoom("sztab", "Sztab", "matt", "kowal")}
+	m.live = []rooms.Room{liveRoom("squad", "Squad", "matt", "kowal")}
 	m.cursor = 0
 
 	next, _ := m.handleBrowseKey("x")
@@ -379,23 +379,22 @@ func TestRoomsW1_DisbandFromTheBrowseList(t *testing.T) {
 }
 
 func TestRoomsW1_SendAndTickAndStateThroughTheModel(t *testing.T) {
-	// Without a worktree in the environment the first message carries no
-	// project context — but it still carries the room's shared directory
-	// and handoff contract, so the routed text is asserted as a suffix
-	// rather than as the whole payload.
-	t.Setenv("ORCA_WORKTREE_ID", "")
+	// The first message carries the project context (the working
+	// directory), the room's shared directory and the hand-off contract, so
+	// the routed text is asserted as a suffix rather than as the whole
+	// payload.
 	s := tg.New(t, tg.DefaultOptions())
 	m := w1GatewayModel(t, s)
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab"
-	room := liveRoom("sztab", "Sztab", "matt", "kowal")
+	m.openRoomID = "squad"
+	room := liveRoom("squad", "Squad", "matt", "kowal")
 	m.openRoom = &room
 
-	m.composer = "co robimy?"
+	m.composer = "what are we doing?"
 	next := feedCmd(t, m, m.send())
-	if got := s.Sent(); len(got) != 1 || !strings.HasSuffix(got[0], "co robimy?") {
+	if got := s.Sent(); len(got) != 1 || !strings.HasSuffix(got[0], "what are we doing?") {
 		t.Fatalf("gateway received %q, want the broadcast text at the end", got)
-	} else if !strings.Contains(got[0], "kontrakt handoff pokoju") {
+	} else if !strings.Contains(got[0], "room hand-off contract") {
 		t.Fatalf("first message does not carry the handoff contract: %q", got[0])
 	}
 	if !next.working {
@@ -432,8 +431,8 @@ func TestRoomsW1_StatePollIsBoundedAndRecovers(t *testing.T) {
 	s := tg.New(t, tg.DefaultOptions())
 	m := w1GatewayModel(t, s)
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab"
-	room := liveRoom("sztab", "Sztab", "matt", "kowal")
+	m.openRoomID = "squad"
+	room := liveRoom("squad", "Squad", "matt", "kowal")
 	m.openRoom = &room
 
 	restore := roomsTestDial
@@ -471,7 +470,7 @@ func TestRoomsW1_CloseIsNilSafeAndReleasesTheSocket(t *testing.T) {
 
 	s := tg.New(t, tg.DefaultOptions())
 	m := w1GatewayModel(t, s)
-	m = feedCmd(t, m, m.loadLog("sztab", 0))
+	m = feedCmd(t, m, m.loadLog("squad", 0))
 	if m.shared.get() == nil {
 		t.Fatal("the log load should have opened a connection")
 	}
@@ -508,7 +507,7 @@ func TestRoomsW1_EveryEventKindRenders(t *testing.T) {
 		"room.created",
 	}
 	for i, kind := range kinds {
-		payload := map[string]any{"text": "tresc", "error": "boom", "reason": "czekam", "status": "start"}
+		payload := map[string]any{"text": "body", "error": "boom", "reason": "waiting", "status": "start"}
 		if kind == "turn.settled" && i%2 == 0 {
 			payload["passed"] = true
 		}
@@ -532,20 +531,20 @@ func TestRoomsW1_ComposerAndPasteHelpers(t *testing.T) {
 	if got := sanitizePaste("a\r\nb\rc\x00d"); got != "a\nb\ncd" {
 		t.Errorf("sanitizePaste = %q, want CRLF/CR normalised and control bytes dropped", got)
 	}
-	if got := deleteLastWord("dwa slowa "); got != "dwa " {
+	if got := deleteLastWord("two words "); got != "two " {
 		t.Errorf("deleteLastWord = %q, want the trailing word and spaces gone", got)
 	}
-	if got := deleteLastWord("jedno"); got != "" {
+	if got := deleteLastWord("single"); got != "" {
 		t.Errorf("deleteLastWord(single word) = %q, want it cleared", got)
 	}
 
-	multi := "pierwsza linia\ndruga linia\ntrzecia"
+	multi := "first line\nsecond line\nthird"
 	draft := roomsModel{composer: multi, width: 100}
 	rows, marker := draft.composerLayout(100)
 	if marker != "" {
 		t.Fatalf("a three-line draft fits, unexpected overflow marker %q", marker)
 	}
-	if len(rows) != 3 || !strings.Contains(rows[2], "trzecia") {
+	if len(rows) != 3 || !strings.Contains(rows[2], "third") {
 		t.Errorf("composer rows = %q, want the draft's three lines with the tail last", rows)
 	}
 	if box := draft.composerView(100); !strings.Contains(ansi.Strip(box), "you ›") {
@@ -664,16 +663,17 @@ func TestRoomsW1_BrowseStatesAndOrientation(t *testing.T) {
 		t.Errorf("a failed load must not read as an empty account:\n%s", view)
 	}
 
-	// A preset carries its worktree, so the room's first message tells the
+	// A preset carries its project, so the room's first message tells the
 	// members where they are. The preset must be saved to the path the
 	// lookup actually uses: setTestHome hands out a UNIQUE temp dir per
 	// call (v2Model calls it too), so a home captured before v2Model is not
-	// the home orientationFor reads — the test then only passed when
-	// ORCA_WORKTREE_ID happened to supply the fallback.
+	// the home orientationFor reads — the test then only passed when the
+	// working-directory fallback happened to look right.
 	m := v2Model(t)
+	project := t.TempDir()
 	store := rooms.PresetStore{}
 	if err := store.Add(rooms.Preset{
-		Name: "Pre", RoomID: "pre", Worktree: "E:/proj",
+		Name: "Pre", RoomID: "pre", Project: project,
 		Members: rooms.RosterFor([]string{"matt", "kowal"}),
 	}); err != nil {
 		t.Fatal(err)
@@ -685,8 +685,13 @@ func TestRoomsW1_BrowseStatesAndOrientation(t *testing.T) {
 	if err := rooms.SavePresets(path, store); err != nil {
 		t.Fatal(err)
 	}
-	if orient := m.orientationFor("pre"); orient.Empty() {
-		t.Errorf("a room seated from a preset with a worktree should carry that project context (presets path %s)", path)
+	if orient := m.orientationFor("pre"); orient.Path != filepath.Clean(project) || orient.Project != filepath.Base(project) {
+		t.Errorf("a room seated from a preset with a project should carry that project context, got %+v (presets path %s)", orient, path)
+	}
+	// A room no preset names falls back to the working directory.
+	wd, _ := os.Getwd()
+	if orient := m.orientationFor("not-a-preset"); orient.Path != filepath.Clean(wd) {
+		t.Errorf("orientation without a preset = %+v, want the working directory %q", orient, wd)
 	}
 }
 
@@ -735,7 +740,7 @@ func TestRoomsW1_BrowseKeysDriveTheList(t *testing.T) {
 
 	m.cursor = 1 // the live room
 	transcript, cmd := m.handleBrowseKey("enter")
-	if transcript.sub != roomsTranscript || transcript.openRoomID != "sztab-kowal" || cmd == nil {
+	if transcript.sub != roomsTranscript || transcript.openRoomID != "squad-kowal" || cmd == nil {
 		t.Fatalf("enter on a live room should open its transcript (sub=%v id=%q)", transcript.sub, transcript.openRoomID)
 	}
 	if transcript.interrupted != nil {
@@ -778,8 +783,8 @@ func TestRoomsW1_TranscriptKeysAndCommands(t *testing.T) {
 
 	// A pasted document lands in the composer.
 	m, _ = m.handleTranscriptKey(tea.KeyPressMsg{}, "up")
-	pasted, _ := m.Update(tea.PasteMsg{Content: "linia 1\r\nlinia 2"})
-	if !strings.Contains(pasted.composer, "linia 2") {
+	pasted, _ := m.Update(tea.PasteMsg{Content: "line 1\r\nline 2"})
+	if !strings.Contains(pasted.composer, "line 2") {
 		t.Errorf("paste = %q, want the sanitised text", pasted.composer)
 	}
 
@@ -798,7 +803,7 @@ func TestRoomsW1_TranscriptKeysAndCommands(t *testing.T) {
 	// A command the room does not know is refused, never posted.
 	refused, _ := m.handleTranscriptKey(tea.KeyPressMsg{}, "esc") // back to browse
 	refused.sub = roomsTranscript
-	refused.composer = "/straszna-komenda"
+	refused.composer = "/dreadful-command"
 	refused, cmd := refused.handleTranscriptKey(tea.KeyPressMsg{Code: tea.KeyEnter}, "enter")
 	if cmd != nil {
 		t.Error("an unknown command must not send anything to the room")

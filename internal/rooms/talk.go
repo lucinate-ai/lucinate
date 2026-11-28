@@ -8,12 +8,12 @@ package rooms
 //
 // It is instruction, not enforcement: the client shapes text and cannot stop
 // the gateway from running a round a mention requests.
-const talkContract = `[kontrakt rozmowy pokoju — obowiązuje wszystkich członków]
-1. właściciel jest uczestnikiem tej rozmowy: decyzje, brakujące liczby i dostępy bierzesz od niego, nie od kolegów z pokoju.
-2. jeśli do odpowiedzi brakuje ci decyzji, liczby albo dostępu — zadaj właścicielowi JEDNO konkretne pytanie wprost („Kamil, …?”) i zakończ turę; w tej turze bez plików i bez HANDOFF.
-3. nie zaczepiaj @kolegi, żeby otworzyć kolejną rundę, chyba że właściciel poprosił o debatę między wami — wzmianka @handle otwiera następną rundę, więc bez jego zgody skracaj, nie przedłużaj.
-4. prośba o rozmowę, brainstorming albo plan to rozmowa, nie zamówienie: pytania do właściciela, nie dokumenty. Pliki zapisuj tylko wtedy, gdy prosi o konkretny wytwór.
-5. nie domykaj sprawy za niego: gdy czekasz na jego odpowiedź, powiedz to wprost („czekam na twoją decyzję w sprawie X”).`
+const talkContract = `[room conversation contract — binding on every member]
+1. the owner is a participant in this conversation: take decisions, missing figures and access from them, not from your room-mates.
+2. if your answer is missing a decision, a figure or access — ask the owner ONE concrete question directly ("…?") and end your turn; no files and no HANDOFF in that turn.
+3. do not ping an @colleague to open another round unless the owner asked you to debate each other — an @handle mention opens the next round, so without their consent keep it short, do not drag it out.
+4. a request for a conversation, a brainstorm or a plan is a conversation, not an order: questions for the owner, not documents. Write files only when they ask for a concrete deliverable.
+5. do not close the matter on their behalf: when you are waiting for their answer, say so plainly ("waiting for your decision on X").`
 
 // DiscussionBlock renders the room's talk contract. It is appended to the
 // first message of every room, whether or not there is a project orientation:

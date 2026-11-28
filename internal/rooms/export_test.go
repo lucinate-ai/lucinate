@@ -27,9 +27,9 @@ func mp(memberID, profile, handle string) Member {
 
 // empty events
 func TestExportMarkdown_EmptyTranscript(t *testing.T) {
-	md := ExportMarkdown(nil, exportOpts("r1", "Sztab", nil, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)))
+	md := ExportMarkdown(nil, exportOpts("r1", "Squad", nil, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)))
 	wantPrefix := []string{
-		"# Sztab",
+		"# Squad",
 		"Room ID: r1",
 		"Generated: 2024-01-02T03:04:05Z",
 		"## Roster",
@@ -43,7 +43,7 @@ func TestExportMarkdown_EmptyTranscript(t *testing.T) {
 }
 
 func TestExportJSON_EmptyTranscript(t *testing.T) {
-	raw, err := ExportJSON(nil, exportOpts("r1", "Sztab", nil, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)))
+	raw, err := ExportJSON(nil, exportOpts("r1", "Squad", nil, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestExportJSON_EmptyTranscript(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.RoomID != "r1" || doc.RoomName != "Sztab" || doc.GeneratedAt != "2024-01-02T03:04:05Z" {
+	if doc.RoomID != "r1" || doc.RoomName != "Squad" || doc.GeneratedAt != "2024-01-02T03:04:05Z" {
 		t.Fatalf("doc = %+v", doc)
 	}
 	if doc.Members != nil || doc.Events != nil {
@@ -108,7 +108,7 @@ func TestExportMarkdown_FullTranscript(t *testing.T) {
 			EventID:   "e1",
 			Kind:      "message.user",
 			Actor:     Actor{Kind: "user", ID: "desktop"},
-			Payload:   map[string]any{"text": "hej"},
+			Payload:   map[string]any{"text": "hey"},
 			CreatedAt: 1704160000,
 		},
 		{
@@ -117,7 +117,7 @@ func TestExportMarkdown_FullTranscript(t *testing.T) {
 			EventID:   "e2",
 			Kind:      "message.member",
 			Actor:     Actor{Kind: "member", ID: "m1", Profile: "matt", DisplayName: "Matt"},
-			Payload:   map[string]any{"text": "oraz @matt", "member_id": "m1"},
+			Payload:   map[string]any{"text": "and @matt", "member_id": "m1"},
 			CreatedAt: 1704160060,
 		},
 		{
@@ -135,7 +135,7 @@ func TestExportMarkdown_FullTranscript(t *testing.T) {
 			EventID:   "e4",
 			Kind:      "message.member",
 			Actor:     Actor{Kind: "member", ID: "m1", Profile: "matt"},
-			Payload:   map[string]any{"text": "pierwsza\ndruga\ntrzecia"},
+			Payload:   map[string]any{"text": "first\nsecond\nthird"},
 			CreatedAt: 1704160180,
 		},
 		{
@@ -211,10 +211,10 @@ func TestExportMarkdown_FullTranscript(t *testing.T) {
 			CreatedAt: 1704160660,
 		},
 	}
-	opts := exportOpts("r1", "Sztab", []Member{mp("m1", "matt", "matt"), mp("m2", "kowal", "kowal")}, now)
+	opts := exportOpts("r1", "Squad", []Member{mp("m1", "matt", "matt"), mp("m2", "kowal", "kowal")}, now)
 	md := ExportMarkdown(events, opts)
 
-	if !strings.Contains(md, "# Sztab") {
+	if !strings.Contains(md, "# Squad") {
 		t.Fatalf("missing title:\n%s", md)
 	}
 	if !strings.Contains(md, "Room ID: r1") {
@@ -234,11 +234,11 @@ func TestExportMarkdown_FullTranscript(t *testing.T) {
 	// message.user → "you". Times render in UTC: an exported document is read
 	// on machines in other zones, so a bare local time would be ambiguous.
 	stamp := time.Unix(1704160000, 0).UTC().Format("15:04:05")
-	if !strings.Contains(md, "- **"+stamp+"** you: hej") {
+	if !strings.Contains(md, "- **"+stamp+"** you: hey") {
 		t.Fatalf("missing you line (want %s):\n%s", stamp, md)
 	}
 	// message.member → "@Matt: ..."
-	if !strings.Contains(md, "@Matt: oraz @matt") {
+	if !strings.Contains(md, "@Matt: and @matt") {
 		t.Fatalf("missing @handle line:\n%s", md)
 	}
 	// escape pipe + backslash
@@ -249,7 +249,7 @@ func TestExportMarkdown_FullTranscript(t *testing.T) {
 		t.Fatalf("expected escaped pipe+backslash:\n%s", md)
 	}
 	// multiline indent
-	if !strings.Contains(md, "pierwsza\n  druga\n  trzecia") {
+	if !strings.Contains(md, "first\n  second\n  third") {
 		t.Fatalf("multiline not indented:\n%s", md)
 	}
 	// turn.started bold
@@ -294,10 +294,10 @@ func TestExportMarkdown_Deterministic(t *testing.T) {
 		EventID:   "e1",
 		Kind:      "message.user",
 		Actor:     Actor{Kind: "user", ID: "desktop"},
-		Payload:   map[string]any{"text": "hej"},
+		Payload:   map[string]any{"text": "hey"},
 		CreatedAt: 1704160000,
 	}}
-	opts := exportOpts("r1", "Sztab", []Member{mp("m1", "matt", "matt")}, now)
+	opts := exportOpts("r1", "Squad", []Member{mp("m1", "matt", "matt")}, now)
 	a := ExportMarkdown(events, opts)
 	b := ExportMarkdown(events, opts)
 	if a != b {
@@ -313,10 +313,10 @@ func TestExportJSON_Fields(t *testing.T) {
 		EventID:   "e7",
 		Kind:      "message.user",
 		Actor:     Actor{Kind: "user", ID: "desktop", Profile: "matt"},
-		Payload:   map[string]any{"text": "hej"},
+		Payload:   map[string]any{"text": "hey"},
 		CreatedAt: 1704160000,
 	}}
-	opts := exportOpts("r1", "Sztab", []Member{mp("m1", "matt", "matt")}, now)
+	opts := exportOpts("r1", "Squad", []Member{mp("m1", "matt", "matt")}, now)
 	raw, err := ExportJSON(events, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -343,7 +343,7 @@ func TestExportJSON_Fields(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.RoomID != "r1" || doc.RoomName != "Sztab" || doc.GeneratedAt != "2024-01-02T03:04:05Z" {
+	if doc.RoomID != "r1" || doc.RoomName != "Squad" || doc.GeneratedAt != "2024-01-02T03:04:05Z" {
 		t.Fatalf("doc header = %+v", doc)
 	}
 	if len(doc.Members) != 1 || doc.Members[0].Profile != "matt" || doc.Members[0].Handle != "matt" {
@@ -352,7 +352,7 @@ func TestExportJSON_Fields(t *testing.T) {
 	if len(doc.Events) != 1 || doc.Events[0].Seq != 7 || doc.Events[0].Kind != "message.user" {
 		t.Fatalf("doc.events = %+v", doc.Events)
 	}
-	if doc.Events[0].Payload["text"] != "hej" {
+	if doc.Events[0].Payload["text"] != "hey" {
 		t.Fatalf("event payload = %+v", doc.Events[0].Payload)
 	}
 }
@@ -370,11 +370,11 @@ func TestWriteExport_MD(t *testing.T) {
 		EventID:   "e1",
 		Kind:      "message.user",
 		Actor:     Actor{Kind: "user", ID: "desktop"},
-		Payload:   map[string]any{"text": "hej"},
+		Payload:   map[string]any{"text": "hey"},
 		CreatedAt: 1704160000,
 	}}
-	opts := exportOpts("r1", "Sztab", []Member{mp("m1", "matt", "matt")}, now)
-	paths, err := WriteExport("Sztab Orca", events, opts, "md")
+	opts := exportOpts("r1", "Squad", []Member{mp("m1", "matt", "matt")}, now)
+	paths, err := WriteExport("Squad Alpha", events, opts, "md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,7 @@ func TestWriteExport_MD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(content), "# Sztab") {
+	if !strings.Contains(string(content), "# Squad") {
 		t.Fatalf("file content missing title:\n%s", content)
 	}
 	// ExportDir must be <datadir>/exports
@@ -419,11 +419,11 @@ func TestWriteExport_JSON(t *testing.T) {
 		EventID:   "e1",
 		Kind:      "message.user",
 		Actor:     Actor{Kind: "user", ID: "desktop"},
-		Payload:   map[string]any{"text": "hej"},
+		Payload:   map[string]any{"text": "hey"},
 		CreatedAt: 1704160000,
 	}}
-	opts := exportOpts("r1", "Sztab", []Member{mp("m1", "matt", "matt")}, now)
-	paths, err := WriteExport("Sztab Orca", events, opts, "json")
+	opts := exportOpts("r1", "Squad", []Member{mp("m1", "matt", "matt")}, now)
+	paths, err := WriteExport("Squad Alpha", events, opts, "json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,11 +457,11 @@ func TestWriteExport_Both(t *testing.T) {
 		EventID:   "e1",
 		Kind:      "message.user",
 		Actor:     Actor{Kind: "user", ID: "desktop"},
-		Payload:   map[string]any{"text": "hej"},
+		Payload:   map[string]any{"text": "hey"},
 		CreatedAt: 1704160000,
 	}}
-	opts := exportOpts("r1", "Sztab", []Member{mp("m1", "matt", "matt")}, now)
-	paths, err := WriteExport("Sztab Orca", events, opts, "both")
+	opts := exportOpts("r1", "Squad", []Member{mp("m1", "matt", "matt")}, now)
+	paths, err := WriteExport("Squad Alpha", events, opts, "both")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func TestWriteExport_Both(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(mdContent), "# Sztab") {
+	if !strings.Contains(string(mdContent), "# Squad") {
 		t.Fatalf("md file missing title:\n%s", mdContent)
 	}
 	jsonContent, err := os.ReadFile(paths[1])
@@ -496,7 +496,7 @@ func TestWriteExport_Both(t *testing.T) {
 }
 
 func TestWriteExport_BadFormat(t *testing.T) {
-	_, err := WriteExport("r1", nil, exportOpts("r1", "Sztab", nil, time.Now()), "txt")
+	_, err := WriteExport("r1", nil, exportOpts("r1", "Squad", nil, time.Now()), "txt")
 	if err == nil {
 		t.Fatal("WriteExport(txt) = nil error, want bad format error")
 	}

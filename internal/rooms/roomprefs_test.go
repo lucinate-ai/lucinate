@@ -12,7 +12,7 @@ import (
 func TestPrefsStore_RoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rooms-prefs.json")
 	store := PrefsStore{}
-	store.Set("sztab", RoomPrefs{
+	store.Set("squad", RoomPrefs{
 		Mode:            string(RouteRoundRobin),
 		Moderator:       "matt",
 		RoundRobinIndex: 2,
@@ -27,7 +27,7 @@ func TestPrefsStore_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadPrefs: %v", err)
 	}
-	p := got.Get("sztab")
+	p := got.Get("squad")
 	if p.Mode != string(RouteRoundRobin) || p.Moderator != "matt" || p.RoundRobinIndex != 2 {
 		t.Errorf("prefs = %+v, want the round-robin cursor and moderator preserved", p)
 	}
@@ -57,7 +57,7 @@ func TestSavePrefs_UsesRestrictivePermissions(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested")
 	path := filepath.Join(dir, "rooms-prefs.json")
 	store := PrefsStore{}
-	store.Set("sztab", RoomPrefs{Mode: string(RouteModerator)})
+	store.Set("squad", RoomPrefs{Mode: string(RouteModerator)})
 	if err := SavePrefs(path, store); err != nil {
 		t.Fatalf("SavePrefs: %v", err)
 	}
@@ -72,17 +72,17 @@ func TestSavePrefs_UsesRestrictivePermissions(t *testing.T) {
 
 func TestPrefsStore_UpdateMutatesInPlace(t *testing.T) {
 	store := PrefsStore{}
-	store.Update("sztab", func(p *RoomPrefs) {
+	store.Update("squad", func(p *RoomPrefs) {
 		p.Mode = string(RouteRoundRobin)
 		p.RoundRobinIndex = 3
 	})
-	if got := store.Get("sztab"); got.Mode != string(RouteRoundRobin) || got.RoundRobinIndex != 3 {
+	if got := store.Get("squad"); got.Mode != string(RouteRoundRobin) || got.RoundRobinIndex != 3 {
 		t.Fatalf("prefs = %+v, want the mutation applied", got)
 	}
 	// A nil-map store must not panic on the first write.
-	store.Update("nowy", func(p *RoomPrefs) { p.Colours = map[string]string{"matt": "#00FF00"} })
-	if got := store.Get("nowy").Colours["matt"]; got != "#00FF00" {
-		t.Errorf("colours = %v, want the new entry", store.Get("nowy").Colours)
+	store.Update("fresh", func(p *RoomPrefs) { p.Colours = map[string]string{"matt": "#00FF00"} })
+	if got := store.Get("fresh").Colours["matt"]; got != "#00FF00" {
+		t.Errorf("colours = %v, want the new entry", store.Get("fresh").Colours)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestRoomPrefs_RoutingModeFallsBackToBroadcast(t *testing.T) {
 		{in: "", want: RouteBroadcast},
 		{in: "moderator", want: RouteModerator},
 		{in: "round-robin", want: RouteRoundRobin},
-		{in: "dyktator", want: RouteBroadcast},
+		{in: "dictator", want: RouteBroadcast},
 	}
 	for _, tc := range tests {
 		if got := (RoomPrefs{Mode: tc.in}).RoutingMode(); got != tc.want {

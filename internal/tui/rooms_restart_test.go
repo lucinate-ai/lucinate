@@ -17,13 +17,13 @@ import (
 func restartModel(t *testing.T, s *tg.Server) (roomsModel, rooms.Room) {
 	t.Helper()
 	m := w1GatewayModel(t, s)
-	room := liveRoom("stary-pokoj", "Stary pokój", "matt", "kowal")
+	room := liveRoom("old-room", "Old room", "matt", "kowal")
 	m.sub = roomsTranscript
 	m.openRoomID = room.RoomID
 	m.openRoom = &room
 	m.page = rooms.LogPage{Events: []rooms.Event{
-		v2Event(1, "message.user", "", "ustalamy zakres"),
-		v2Event(2, "message.member", "matt", "decyzja: INDEX w katalogu pokoju"),
+		v2Event(1, "message.user", "", "agreeing the scope"),
+		v2Event(2, "message.member", "matt", "decision: INDEX in the room directory"),
 	}}
 	m.page.LatestSeq = 2
 	return m, room
@@ -91,7 +91,7 @@ func TestRoomsRestart_WithSummaryCarriesTheOldRoomAsFirstMessage(t *testing.T) {
 		t.Fatal("the new room got no message — with-summary must post one")
 	}
 	first := sent[0]
-	for _, want := range []string{old.RoomID, "INDEX", "katalog", "decyzja"} {
+	for _, want := range []string{old.RoomID, "INDEX", "directory", "decision"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("hand-over message is missing %q:\n%s", want, first)
 		}

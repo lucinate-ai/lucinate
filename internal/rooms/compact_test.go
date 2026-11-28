@@ -7,7 +7,7 @@ import (
 
 func cpMsg(seq int, kind, profile, text string) Event {
 	return Event{
-		RoomID: "sztab", Seq: seq, Kind: kind,
+		RoomID: "squad", Seq: seq, Kind: kind,
 		Actor:   Actor{Kind: "member", Profile: profile},
 		Payload: map[string]any{"text": text},
 	}
@@ -19,10 +19,10 @@ func compactConversation(n int) []Event {
 	events := make([]Event, 0, n)
 	for i := 1; i <= n; i++ {
 		if i%2 == 1 {
-			events = append(events, cpMsg(i, "message.user", "", "pytanie "+itoa(i)))
+			events = append(events, cpMsg(i, "message.user", "", "question "+itoa(i)))
 			continue
 		}
-		events = append(events, cpMsg(i, "message.member", "matt", "odpowiedz "+itoa(i)))
+		events = append(events, cpMsg(i, "message.member", "matt", "answer "+itoa(i)))
 	}
 	return events
 }
@@ -93,13 +93,13 @@ func TestCompactSplit_NormalisesTheKeepWindow(t *testing.T) {
 // that boundary they sit.
 func TestCompactSplit_CutsOnAMessageBoundary(t *testing.T) {
 	events := []Event{
-		cpMsg(1, "message.user", "", "pytanie"),
+		cpMsg(1, "message.user", "", "question"),
 		stEvent(2, "turn.started", "matt", nil),
-		cpMsg(3, "message.member", "matt", "odpowiedz 1"),
+		cpMsg(3, "message.member", "matt", "answer 1"),
 		stEvent(4, "turn.settled", "matt", nil),
-		cpMsg(5, "message.user", "", "pytanie 2"),
+		cpMsg(5, "message.user", "", "question 2"),
 		stEvent(6, "turn.started", "matt", nil),
-		cpMsg(7, "message.member", "matt", "odpowiedz 2"),
+		cpMsg(7, "message.member", "matt", "answer 2"),
 	}
 	older, recent, through := CompactSplit(events, 2)
 	if len(older)+len(recent) != len(events) {
@@ -144,7 +144,7 @@ func TestCompactPrompt_AsksForABriefAndCarriesNoTranscript(t *testing.T) {
 	if !strings.Contains(low, "brief") {
 		t.Errorf("prompt = %q, want it to ask for a brief", prompt)
 	}
-	if strings.Contains(prompt, "odpowiedz 2") || strings.Contains(prompt, "pytanie 1") {
+	if strings.Contains(prompt, "answer 2") || strings.Contains(prompt, "question 1") {
 		t.Errorf("prompt = %q, want no transcript content — the members already have the room in context", prompt)
 	}
 }
@@ -183,10 +183,10 @@ func TestApplyCompaction_HidesTheSummarisedPartAndThePrompt(t *testing.T) {
 	// transcript where the request itself was posted later.
 	events = append(events, Event{Kind: "message.user", Seq: 40, Payload: map[string]any{"text": "brief the room"}})
 	events = append(events, Event{Kind: "message.member", Seq: 41, Actor: Actor{Profile: "matt"}, Payload: map[string]any{"text": "BRIEF"}})
-	c := &Compaction{ThroughSeq: 5, PromptSeq: 40, Summary: "BRIEF: ustaliliśmy X", KeepLast: 2}
+	c := &Compaction{ThroughSeq: 5, PromptSeq: 40, Summary: "BRIEF: we agreed X", KeepLast: 2}
 	summary, visible := ApplyCompaction(events, c)
 
-	if summary != "BRIEF: ustaliliśmy X" {
+	if summary != "BRIEF: we agreed X" {
 		t.Errorf("summary = %q", summary)
 	}
 	var seqs []int

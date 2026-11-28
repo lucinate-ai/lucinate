@@ -114,7 +114,7 @@ type Server struct {
 	retryCalls   []string
 }
 
-// New starts a fake gateway with the default two-member room ("sztab":
+// New starts a fake gateway with the default two-member room ("squad":
 // matt + kowal) and registers its shutdown with t.
 func New(t *testing.T, _ Options) *Server {
 	t.Helper()
@@ -131,16 +131,16 @@ func New(t *testing.T, _ Options) *Server {
 		catalogueOptions: []string{"gpt-5", "gpt-5-mini", "claude-sonnet-4"},
 		profiles:         []string{"default", "kowal", "matt"},
 	}
-	s.rooms["sztab"] = &roomState{
-		roomID: "sztab",
-		name:   "Sztab",
+	s.rooms["squad"] = &roomState{
+		roomID: "squad",
+		name:   "Squad",
 		members: []Member{
 			{MemberID: "m1", Profile: "matt", Handle: "matt", DisplayName: "Matt"},
 			{MemberID: "m2", Profile: "kowal", Handle: "kowal", DisplayName: "Kowal"},
 		},
 		revision: 2,
 	}
-	s.order = append(s.order, "sztab")
+	s.order = append(s.order, "squad")
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -492,7 +492,7 @@ func (s *Server) handle(method string, params json.RawMessage) (any, *rpcErrJSON
 		_ = json.Unmarshal(params, &p)
 		r := s.rooms[p.RoomID]
 		if r == nil {
-			r = s.rooms["sztab"]
+			r = s.rooms["squad"]
 		}
 		activity := []any{}
 		for _, id := range s.order {
@@ -543,7 +543,7 @@ func (s *Server) handle(method string, params json.RawMessage) (any, *rpcErrJSON
 			}()
 		} else {
 			s.appendLocked(p.RoomID, "turn.started", "matt", "")
-			s.appendLocked(p.RoomID, "message.member.delta", "matt", "Pracuje nad tym")
+			s.appendLocked(p.RoomID, "message.member.delta", "matt", "Working on it")
 			s.working = true
 		}
 		return map[string]any{"event": ev, "accepted": true, "driver_started": true}, nil, true
@@ -581,7 +581,7 @@ func (s *Server) handle(method string, params json.RawMessage) (any, *rpcErrJSON
 			r.name = p.Name
 			return map[string]any{"room": s.roomJSON(r)}, nil, true
 		}
-		return map[string]any{"room": s.roomJSON(s.rooms["sztab"])}, nil, true
+		return map[string]any{"room": s.roomJSON(s.rooms["squad"])}, nil, true
 	case "groups.stop":
 		return map[string]any{"cancelled": 1}, nil, true
 	case "groups.disband":

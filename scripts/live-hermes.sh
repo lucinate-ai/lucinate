@@ -86,7 +86,7 @@ echo "==> room lifecycle ($PROFILES)"
 if [[ "$SEND" == "1" ]]; then
   first="${PROFILES%%,*}"
   echo "==> send (one addressed turn)"
-  "$bin" rooms send "$ROOM_ID" "@$first Odpowiedz jednym slowem: live-ok"
+  "$bin" rooms send "$ROOM_ID" "@$first Reply with one word: live-ok"
   for _ in $(seq 1 20); do
     sleep 3
     "$bin" rooms state "$ROOM_ID" | sed -n '2,4p'

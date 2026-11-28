@@ -212,11 +212,11 @@ func Board(claims []Claim) string {
 		owner := cleanOwner(c.Owner)
 		switch c.Status {
 		case "done":
-			lines = append(lines, fmt.Sprintf("zrobione: %s (@%s, %d B)", task, owner, c.Bytes))
+			lines = append(lines, fmt.Sprintf("done: %s (@%s, %d B)", task, owner, c.Bytes))
 		case "blocked":
-			lines = append(lines, fmt.Sprintf("zablokowane: %s (@%s)", task, owner))
+			lines = append(lines, fmt.Sprintf("blocked: %s (@%s)", task, owner))
 		case "claim":
-			lines = append(lines, fmt.Sprintf("w toku: %s (@%s)", task, owner))
+			lines = append(lines, fmt.Sprintf("in progress: %s (@%s)", task, owner))
 		}
 	}
 	if len(lines) > 12 {

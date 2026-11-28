@@ -2,6 +2,8 @@ package cli
 
 import (
 	"flag"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,35 +26,35 @@ func TestReorderFlagsFirst(t *testing.T) {
 	}{
 		{
 			name:       "trailing bool and value flags",
-			args:       []string{"sztab-orca", "--follow", "--timeout", "45s"},
+			args:       []string{"squad-alpha", "--follow", "--timeout", "45s"},
 			wantFollow: true,
 			wantTime:   45 * time.Second,
-			wantPos:    []string{"sztab-orca"},
+			wantPos:    []string{"squad-alpha"},
 		},
 		{
 			name:     "trailing flags with = form",
-			args:     []string{"sztab-orca", "--connection=prod", "--timeout=2m"},
+			args:     []string{"squad-alpha", "--connection=prod", "--timeout=2m"},
 			wantConn: "prod",
 			wantTime: 2 * time.Minute,
-			wantPos:  []string{"sztab-orca"},
+			wantPos:  []string{"squad-alpha"},
 		},
 		{
 			name:       "leading flags still work",
-			args:       []string{"--follow", "sztab-orca"},
+			args:       []string{"--follow", "squad-alpha"},
 			wantFollow: true,
-			wantPos:    []string{"sztab-orca"},
+			wantPos:    []string{"squad-alpha"},
 		},
 		{
 			name:       "value that looks positional stays with its flag",
-			args:       []string{"sztab-orca", "-c", "prod", "--follow"},
+			args:       []string{"squad-alpha", "-c", "prod", "--follow"},
 			wantFollow: true,
 			wantConn:   "prod",
-			wantPos:    []string{"sztab-orca"},
+			wantPos:    []string{"squad-alpha"},
 		},
 		{
 			name:    "double dash protects flag-like positionals",
-			args:    []string{"sztab-orca", "--", "--not-a-flag", "and more"},
-			wantPos: []string{"sztab-orca", "--not-a-flag", "and more"},
+			args:    []string{"squad-alpha", "--", "--not-a-flag", "and more"},
+			wantPos: []string{"squad-alpha", "--not-a-flag", "and more"},
 		},
 	}
 	for _, tc := range cases {
@@ -122,5 +124,39 @@ func TestFormatRoomEvent_ControlRowHasNoInstallationID(t *testing.T) {
 	}
 	if strings.Contains(got, "install:") {
 		t.Errorf("formatRoomEvent named the gateway: %q", got)
+	}
+}
+
+// The project context a room's first message carries resolves in a fixed
+// order: an explicit --project, then the predefined room's project, then the
+// working directory.
+func TestResolveOrientation_FlagThenPresetThenWorkingDirectory(t *testing.T) {
+	t.Setenv("LUCINATE_DATA_DIR", t.TempDir())
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	presetDir, flagDir := t.TempDir(), t.TempDir()
+
+	store := rooms.PresetStore{}
+	if err := store.Add(rooms.Preset{Name: "Squad", RoomID: "squad", Project: presetDir,
+		Members: rooms.RosterFor([]string{"matt", "kowal"})}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := rooms.DefaultPresetsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rooms.SavePresets(path, store); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := resolveOrientation("squad", flagDir); got.Path != filepath.Clean(flagDir) {
+		t.Errorf("with --project: Path = %q, want %q", got.Path, flagDir)
+	}
+	if got := resolveOrientation("squad", ""); got.Path != filepath.Clean(presetDir) || got.Project != filepath.Base(presetDir) {
+		t.Errorf("from the preset: %+v, want %q", got, presetDir)
+	}
+	wd, _ := os.Getwd()
+	if got := resolveOrientation("unknown-room", ""); got.Path != filepath.Clean(wd) {
+		t.Errorf("fallback: Path = %q, want the working directory %q", got.Path, wd)
 	}
 }

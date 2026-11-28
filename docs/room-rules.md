@@ -67,10 +67,10 @@ The constitution says nothing about the **owner** being the audience: it only te
 cite a peer, which is why a room can run three rounds of members addressing each other and end
 with nobody having asked the owner a question (`internal/rooms/talk.go`). So the client appends
 its own **talk contract** to the first message of every room — after the project orientation and
-before the brief pointer — stating that the owner is a participant, that missing decisions are his
-to give, that one concrete question to him ends the turn (no files, no `HANDOFF` in it), that a
-peer mention opens a round so it needs his blessing, that a request for a conversation is not an
-order for a document, and that waiting on him should be said out loud. The gateway's payload has
+before the brief pointer — stating that the owner is a participant, that missing decisions are theirs
+to give, that one concrete question to them ends the turn (no files, no `HANDOFF` in it), that a
+peer mention opens a round so it needs their blessing, that a request for a conversation is not an
+order for a document, and that waiting on them should be said out loud. The gateway's payload has
 no system channel, so the first user message is the only place it can ride; `SendOpening` sends it
 once, so later turns stay clean. This is text shaping, not enforcement: the client shapes what
 members read, it cannot decide who runs — the contract is instruction, and the gateway remains the

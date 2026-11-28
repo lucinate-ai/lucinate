@@ -19,7 +19,7 @@ func TestDiscussionBudgetFromLog(t *testing.T) {
 	round := func(begin int, r int, profile string, passed bool) []Event {
 		return []Event{
 			roundEvent(begin, "turn.started", profile, r, nil),
-			roundEvent(begin+1, "message.member", profile, r, map[string]any{"text": "notatka " + profile}),
+			roundEvent(begin+1, "message.member", profile, r, map[string]any{"text": "note " + profile}),
 			roundEvent(begin+2, "turn.settled", profile, r, map[string]any{"passed": passed}),
 		}
 	}
@@ -41,7 +41,7 @@ func TestDiscussionBudgetFromLog(t *testing.T) {
 		{
 			name: "one round is open",
 			events: append([]Event{
-				stEvent(1, "message.user", "", map[string]any{"text": "co robimy?"}),
+				stEvent(1, "message.user", "", map[string]any{"text": "what are we doing?"}),
 			}, round(2, 0, "matt", false)...),
 			want: DiscussionBudget{
 				HasDiscussion: true,
@@ -81,7 +81,7 @@ func TestDiscussionBudgetFromLog(t *testing.T) {
 				for i := 0; i < MaxDiscussionMessages; i++ {
 					evs = append(evs,
 						roundEvent(seq, "turn.started", "matt", 0, nil),
-						roundEvent(seq+1, "message.member", "matt", 0, map[string]any{"text": "punkt"}),
+						roundEvent(seq+1, "message.member", "matt", 0, map[string]any{"text": "point"}),
 						roundEvent(seq+2, "turn.settled", "matt", 0, nil),
 					)
 					seq += 3
@@ -101,7 +101,7 @@ func TestDiscussionBudgetFromLog(t *testing.T) {
 		{
 			name: "a pass-only round settles the discussion",
 			events: []Event{
-				stEvent(1, "message.user", "", map[string]any{"text": "hej"}),
+				stEvent(1, "message.user", "", map[string]any{"text": "hey"}),
 				roundEvent(2, "turn.started", "matt", 0, nil),
 				roundEvent(3, "turn.settled", "matt", 0, map[string]any{"passed": true}),
 			},
@@ -139,8 +139,8 @@ func TestDiscussionBudgetResetsOnNewUserMessage(t *testing.T) {
 		roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "a"}),
 		roundEvent(3, "message.member", "kowal", 1, map[string]any{"text": "b"}),
 		roundEvent(4, "message.member", "olesno", 2, map[string]any{"text": "c"}),
-		stEvent(5, "message.user", "", map[string]any{"text": "nowe pytanie"}),
-		roundEvent(6, "message.member", "matt", 0, map[string]any{"text": "odpowiadam"}),
+		stEvent(5, "message.user", "", map[string]any{"text": "new question"}),
+		roundEvent(6, "message.member", "matt", 0, map[string]any{"text": "answering"}),
 	}
 	got := DiscussionBudgetFor(events)
 	if got.Ended || got.CurrentRound != 1 || got.MessagesUsed != 1 || got.RoundsUsed != 1 {
@@ -214,7 +214,7 @@ func pullRoster() []Member { return RosterFor([]string{"matt", "kowal", "olesno"
 func TestPeerPullsFindsTheCitingMessageAndPeer(t *testing.T) {
 	events := []Event{
 		stEvent(1, "message.user", "", map[string]any{"text": "start"}),
-		roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "@kowal sprawdz to"}),
+		roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "@kowal check this"}),
 	}
 	pulls := PeerPulls(events, pullRoster())
 	if len(pulls) != 1 {
@@ -232,7 +232,7 @@ func TestPeerPullsFindsTheCitingMessageAndPeer(t *testing.T) {
 func TestPeerPullsHandlesSeveralPeersOnce(t *testing.T) {
 	events := []Event{
 		stEvent(1, "message.user", "", map[string]any{"text": "start"}),
-		roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "@kowal @olesno @kowal patrzcie"}),
+		roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "@kowal @olesno @kowal have a look"}),
 	}
 	pulls := PeerPulls(events, pullRoster())
 	if len(pulls) != 1 {
@@ -262,30 +262,30 @@ func TestPeerPullsIgnoresWhatTheGatewayWillNotPull(t *testing.T) {
 			name: "unknown handle",
 			events: []Event{
 				stEvent(1, "message.user", "", map[string]any{"text": "start"}),
-				roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "@ghost hej"}),
+				roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "@ghost hey"}),
 			},
 		},
 		{
 			name: "whole-room mention",
 			events: []Event{
 				stEvent(1, "message.user", "", map[string]any{"text": "start"}),
-				roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "@all raport"}),
+				roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "@all report"}),
 			},
 		},
 		{
 			name: "peer already heard from",
 			events: []Event{
 				stEvent(1, "message.user", "", map[string]any{"text": "start"}),
-				roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "pierwszy"}),
-				roundEvent(3, "message.member", "kowal", 0, map[string]any{"text": "drugi"}),
-				roundEvent(4, "message.member", "kowal", 1, map[string]any{"text": "@matt wracam"}),
+				roundEvent(2, "message.member", "matt", 0, map[string]any{"text": "first"}),
+				roundEvent(3, "message.member", "kowal", 0, map[string]any{"text": "second"}),
+				roundEvent(4, "message.member", "kowal", 1, map[string]any{"text": "@matt back to you"}),
 			},
 		},
 		{
 			name: "no round left to open",
 			events: []Event{
 				stEvent(1, "message.user", "", map[string]any{"text": "start"}),
-				roundEvent(2, "message.member", "matt", 2, map[string]any{"text": "@kowal koniec"}),
+				roundEvent(2, "message.member", "matt", 2, map[string]any{"text": "@kowal over"}),
 			},
 		},
 		{
@@ -293,9 +293,9 @@ func TestPeerPullsIgnoresWhatTheGatewayWillNotPull(t *testing.T) {
 			events: func() []Event {
 				evs := []Event{stEvent(1, "message.user", "", map[string]any{"text": "start"})}
 				for i := 0; i < MaxDiscussionMessages; i++ {
-					text := "punkt"
+					text := "point"
 					if i == MaxDiscussionMessages-1 {
-						text = "@kowal ostatni"
+						text = "@kowal last"
 					}
 					evs = append(evs, roundEvent(i+2, "message.member", "matt", 0, map[string]any{"text": text}))
 				}
@@ -319,7 +319,7 @@ func TestPeerPullsTreatsAPassAsHeard(t *testing.T) {
 		stEvent(1, "message.user", "", map[string]any{"text": "start"}),
 		roundEvent(2, "turn.started", "kowal", 0, nil),
 		roundEvent(3, "turn.settled", "kowal", 0, map[string]any{"passed": true}),
-		roundEvent(4, "message.member", "matt", 0, map[string]any{"text": "@kowal jeszcze raz"}),
+		roundEvent(4, "message.member", "matt", 0, map[string]any{"text": "@kowal once more"}),
 	}
 	if pulls := PeerPulls(events, pullRoster()); len(pulls) != 0 {
 		t.Fatalf("PeerPulls = %+v, want none — kowal already passed", pulls)

@@ -8,7 +8,7 @@ import (
 
 func usageEvent(seq int, kind, profile string, payload map[string]any) Event {
 	return Event{
-		RoomID: "sztab", Seq: seq, Kind: kind,
+		RoomID: "squad", Seq: seq, Kind: kind,
 		Actor:   Actor{Kind: "member", ID: "m1", Profile: profile, DisplayName: displayNameFor(profile)},
 		Payload: payload,
 	}
@@ -118,7 +118,7 @@ func TestUsageFor_CountsTurnsMessagesAndTokens(t *testing.T) {
 	events := []Event{
 		usageEvent(1, "turn.started", "matt", nil),
 		usageEvent(2, "message.member", "matt", map[string]any{
-			"text":  "gotowe",
+			"text":  "done",
 			"usage": map[string]any{"input_tokens": 1200.0, "output_tokens": 300.0, "cost_usd": 0.01},
 		}),
 		usageEvent(3, "turn.settled", "matt", map[string]any{"passed": true}),
@@ -166,7 +166,7 @@ func TestUsageFor_CountsEachTurnExactlyOnce(t *testing.T) {
 func TestUsageFor_IgnoresUserTurnsAndUnknownActors(t *testing.T) {
 	members := RosterFor([]string{"matt"})
 	events := []Event{
-		{Kind: "message.user", Seq: 1, Payload: map[string]any{"text": "hej", "usage": map[string]any{"input_tokens": 99.0}}},
+		{Kind: "message.user", Seq: 1, Payload: map[string]any{"text": "hey", "usage": map[string]any{"input_tokens": 99.0}}},
 		{Kind: "turn.started", Seq: 2, Actor: Actor{Kind: "gateway", ID: "install:abc"}},
 	}
 	rows := UsageFor(events, members)

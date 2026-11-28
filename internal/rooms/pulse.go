@@ -12,10 +12,14 @@ import "strings"
 // pulseAsk closes every pulse. It is the same three questions each round so
 // the replies line up, and it forbids doing work so a pulse cannot collide
 // with a claim already on the board.
-const pulseAsk = "Odpowiedz w maksymalnie 120 slowach: (1) twoje stanowisko, (2) czego nie wiesz, (3) co bierzesz. Nie wykonuj pracy w tej rundzie i nie powtarzaj zadan, ktore maja juz wlasciciela na tablicy."
+const pulseAsk = "Reply in at most 120 words: (1) your position, (2) what you do not know, (3) what you are taking on. Do no work in this round and do not repeat tasks that already have an owner on the board."
+
+// PulseMarker opens every pulse, so a view can recognise its own moderator
+// messages in the transcript.
+const PulseMarker = "[Room pulse]"
 
 // PulseText renders the moderator message. An empty goal falls back to
-// "co dalej"; an empty board omits the header so a fresh room is not told
+// "what next"; an empty board omits the header so a fresh room is not told
 // about an empty table. Nothing here embeds a timestamp, so equal inputs
 // produce equal bytes.
 func PulseText(goal string, board string) string {
@@ -30,14 +34,14 @@ func PulseText(goal string, board string) string {
 func PulseTextWithBrief(goal, board, digest, quoted string) string {
 	goal = strings.TrimSpace(goal)
 	if goal == "" {
-		goal = "co dalej"
+		goal = "what next"
 	}
 	var sb strings.Builder
-	sb.WriteString("[Puls pokoju] ")
+	sb.WriteString(PulseMarker + " ")
 	sb.WriteString(goal)
 	sb.WriteString("\n\n")
 	if board != "" {
-		sb.WriteString("Tablica robot:\n")
+		sb.WriteString("Work board:\n")
 		sb.WriteString(board)
 		sb.WriteString("\n\n")
 	}
@@ -58,7 +62,7 @@ func BriefRefreshLine(digest, quoted string) string {
 	if digest == "" || digest == quoted {
 		return ""
 	}
-	return "brief sha=" + digest + " — odświeżony, przeczytaj ponownie"
+	return "brief sha=" + digest + " — refreshed, read it again"
 }
 
 // ShouldPulse reports whether the room has earned another pulse: it must be

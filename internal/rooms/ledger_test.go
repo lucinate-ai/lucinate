@@ -116,7 +116,7 @@ not json at all
 // board and from duplicate detection.
 func TestReadLedgerAcceptsTheMemberShape(t *testing.T) {
 	dir := t.TempDir()
-	line := `{"claim":"grep maili i sekwencji pod frazy zakazane","owner":"freelancer","status":"done","file":"freelancer-grep-maile-2026-11-04.md","ts":"2026-11-04"}`
+	line := `{"claim":"grep mails and sequences for banned phrases","owner":"freelancer","status":"done","file":"freelancer-grep-mails-2026-11-04.md","ts":"2026-11-04"}`
 	if err := os.WriteFile(LedgerPath(dir), []byte(line+"\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
@@ -129,13 +129,13 @@ func TestReadLedgerAcceptsTheMemberShape(t *testing.T) {
 		t.Fatalf("ReadLedger returned %d claims, want 1: %+v", len(claims), claims)
 	}
 	c := claims[0]
-	if c.Task != "grep maili i sekwencji pod frazy zakazane" {
+	if c.Task != "grep mails and sequences for banned phrases" {
 		t.Errorf("Task = %q, want the member's claim text", c.Task)
 	}
 	if c.Owner != "freelancer" || c.Status != "done" {
 		t.Errorf("Owner/Status = %q/%q", c.Owner, c.Status)
 	}
-	if c.Artifact != "freelancer-grep-maile-2026-11-04.md" {
+	if c.Artifact != "freelancer-grep-mails-2026-11-04.md" {
 		t.Errorf("Artifact = %q, want the member's file", c.Artifact)
 	}
 	if c.At.IsZero() || c.At.Format("2006-01-02") != "2026-11-04" {
@@ -143,11 +143,11 @@ func TestReadLedgerAcceptsTheMemberShape(t *testing.T) {
 	}
 
 	board := Board(claims)
-	if !strings.Contains(board, "zrobione: grep maili") || !strings.Contains(board, "@freelancer") {
+	if !strings.Contains(board, "done: grep mails") || !strings.Contains(board, "@freelancer") {
 		t.Errorf("Board does not show the member's claim:\n%s", board)
 	}
 
-	dup := DuplicateOf(claims, "@ania", "freelancer-grep-maile-2026-11-04.md")
+	dup := DuplicateOf(claims, "@ania", "freelancer-grep-mails-2026-11-04.md")
 	if dup == nil || dup.Owner != "freelancer" {
 		t.Errorf("DuplicateOf = %+v, want the member's done claim", dup)
 	}
@@ -190,7 +190,7 @@ func TestBoard_EmptyAndBounded(t *testing.T) {
 		if i%3 == 0 {
 			status = "done"
 		}
-		claims = append(claims, Claim{Task: "zadanie", Owner: "a", Status: status})
+		claims = append(claims, Claim{Task: "task", Owner: "a", Status: status})
 	}
 	board := Board(claims)
 	if board == "" {
@@ -199,7 +199,7 @@ func TestBoard_EmptyAndBounded(t *testing.T) {
 	if n := len(strings.Split(board, "\n")); n > 12 {
 		t.Fatalf("Board has %d lines, want <= 12:\n%s", n, board)
 	}
-	if !strings.Contains(board, "zrobione: ") {
+	if !strings.Contains(board, "done: ") {
 		t.Errorf("Board has no done rows:\n%s", board)
 	}
 }

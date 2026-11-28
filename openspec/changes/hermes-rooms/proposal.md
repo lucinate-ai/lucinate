@@ -26,6 +26,9 @@ out of reach from the terminal.
   it happened.
 - **Truthful rows.** Turn rows name the member, control rows name the action, and the write
   evidence row appears only when a reply claims a write.
+- **Project context from a directory.** A room is seated for a project directory — `--project
+  <dir>` on the CLI, else the predefined room's project, else the working directory — and its
+  first message names the project and directory.
 - **A shared directory per room** under the project, with a hand-off contract in the room's first
   message.
 - **`/rooms` is Hermes-only** and says so on other connections.

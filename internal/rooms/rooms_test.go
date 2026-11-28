@@ -183,7 +183,7 @@ func TestClient_List(t *testing.T) {
 			t.Errorf("params = %s, want include_disbanded true", params)
 		}
 		respond(t, conn, id, map[string]any{"rooms": []map[string]any{{
-			"room_id": "r1", "name": "Sztab", "revision": 3,
+			"room_id": "r1", "name": "Squad", "revision": 3,
 			"authority_gateway_id": "install:abc", "authority_epoch": 1,
 			"created_at": 1.0, "updated_at": 2.0,
 			"members": []map[string]any{
@@ -197,7 +197,7 @@ func TestClient_List(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(got) != 1 || got[0].RoomID != "r1" || got[0].Name != "Sztab" {
+	if len(got) != 1 || got[0].RoomID != "r1" || got[0].Name != "Squad" {
 		t.Fatalf("List = %+v", got)
 	}
 	if len(got[0].Members) != 2 || got[0].Members[1].Handle != "kowal" {
@@ -223,20 +223,20 @@ func TestClient_CreateSendsRoster(t *testing.T) {
 		if err := json.Unmarshal(params, &p); err != nil {
 			t.Fatalf("params decode: %v", err)
 		}
-		if p.RoomID != "r9" || p.Name != "Sztab" {
+		if p.RoomID != "r9" || p.Name != "Squad" {
 			t.Errorf("params = %+v", p)
 		}
 		if len(p.Members) != 2 || p.Members[1].Profile != "kowal" {
 			t.Errorf("members = %+v", p.Members)
 		}
 		respond(t, conn, id, map[string]any{"room": map[string]any{
-			"room_id": "r9", "name": "Sztab", "revision": 1,
+			"room_id": "r9", "name": "Squad", "revision": 1,
 			"authority_gateway_id": "install:abc", "authority_epoch": 1,
 			"created_at": 1.0, "updated_at": 1.0, "members": p.Members,
 		}})
 	})
 	c := dialTestClient(t, wsURL)
-	room, err := c.Create(context.Background(), "r9", "Sztab", roster)
+	room, err := c.Create(context.Background(), "r9", "Squad", roster)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -260,7 +260,7 @@ func TestClient_CreateRejectsBadRosterBeforeDial(t *testing.T) {
 		}
 	})
 	c := dialTestClient(t, wsURL)
-	_, err := c.Create(context.Background(), "r1", "Zły", []Member{member("m1", "matt", "matt")})
+	_, err := c.Create(context.Background(), "r1", "Bad", []Member{member("m1", "matt", "matt")})
 	if err == nil {
 		t.Fatal("Create with 1 member = nil error, want roster rejection")
 	}
@@ -285,7 +285,7 @@ func TestClient_SendCarriesTextAndThread(t *testing.T) {
 		if err := json.Unmarshal(params, &p); err != nil {
 			t.Fatalf("params decode: %v", err)
 		}
-		if p.RoomID != "r1" || p.Payload["text"] != "hej" || p.Payload["thread_id"] != "main" {
+		if p.RoomID != "r1" || p.Payload["text"] != "hey" || p.Payload["thread_id"] != "main" {
 			t.Errorf("params = %+v", p)
 		}
 		if p.EventID == "" {
@@ -295,11 +295,11 @@ func TestClient_SendCarriesTextAndThread(t *testing.T) {
 			"accepted": true, "driver_started": true,
 			"event": map[string]any{"room_id": "r1", "seq": 7, "event_id": "e7", "kind": "message.user",
 				"actor":   map[string]any{"kind": "user", "id": "desktop"},
-				"payload": map[string]any{"text": "hej", "thread_id": "main"}, "created_at": 3.0},
+				"payload": map[string]any{"text": "hey", "thread_id": "main"}, "created_at": 3.0},
 		})
 	})
 	c := dialTestClient(t, wsURL)
-	ev, err := c.Send(context.Background(), "r1", "hej", "main")
+	ev, err := c.Send(context.Background(), "r1", "hey", "main")
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -323,7 +323,7 @@ func TestClient_LogDecodesTranscript(t *testing.T) {
 			"events": []map[string]any{
 				{"room_id": "r1", "seq": 5, "event_id": "e5", "kind": "message.member",
 					"actor":      map[string]any{"kind": "member", "id": "m1", "display_name": "Matt", "profile": "matt"},
-					"payload":    map[string]any{"text": "Orca to środowisko pracy agentów.", "member_id": "m1"},
+					"payload":    map[string]any{"text": "Hermes is a workspace for agents.", "member_id": "m1"},
 					"created_at": 4.0},
 				{"room_id": "r1", "seq": 6, "event_id": "e6", "kind": "turn.settled",
 					"actor":      map[string]any{"kind": "gateway", "id": "install:abc"},
@@ -343,7 +343,7 @@ func TestClient_LogDecodesTranscript(t *testing.T) {
 	if page.Events[0].Actor.DisplayName != "Matt" {
 		t.Fatalf("actor = %+v", page.Events[0].Actor)
 	}
-	if text, _ := page.Events[0].Payload["text"].(string); !strings.HasPrefix(text, "Orca to") {
+	if text, _ := page.Events[0].Payload["text"].(string); !strings.HasPrefix(text, "Hermes is") {
 		t.Fatalf("payload text = %v", page.Events[0].Payload["text"])
 	}
 }
@@ -373,7 +373,7 @@ func dialTestClient(t *testing.T, wsURL string) *Client {
 	return c
 }
 
-// ── preset store ("predefiniowane pokoje") ───────────────────────────────────
+// ── preset store ("predefined rooms") ───────────────────────────────────
 
 func TestPresetStore_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
@@ -387,7 +387,7 @@ func TestPresetStore_RoundTrip(t *testing.T) {
 		t.Fatalf("empty store = %+v", store)
 	}
 
-	p := Preset{Name: "Sztab", RoomID: "sztab", ThreadID: "main", Members: []Member{
+	p := Preset{Name: "Squad", RoomID: "squad", ThreadID: "main", Members: []Member{
 		{MemberID: "m1", Profile: "matt", Handle: "matt"},
 		{MemberID: "m2", Profile: "kowal", Handle: "kowal"},
 	}}
@@ -401,22 +401,22 @@ func TestPresetStore_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadPresets: %v", err)
 	}
-	got := again.Find("sztab")
+	got := again.Find("squad")
 	if got == nil {
-		t.Fatalf("Find(sztab) = nil; store = %+v", again)
+		t.Fatalf("Find(squad) = nil; store = %+v", again)
 	}
-	if got.Name != "Sztab" || len(got.Members) != 2 || got.Members[1].Profile != "kowal" {
+	if got.Name != "Squad" || len(got.Members) != 2 || got.Members[1].Profile != "kowal" {
 		t.Fatalf("preset = %+v", got)
 	}
 }
 
 func TestPresetStore_AddValidatesRosterAndDuplicates(t *testing.T) {
 	store := PresetStore{}
-	bad := Preset{Name: "Zły", Members: []Member{member("m1", "matt", "matt")}}
+	bad := Preset{Name: "Bad", Members: []Member{member("m1", "matt", "matt")}}
 	if err := store.Add(bad); err == nil {
 		t.Fatal("Add with a 1-member roster = nil error, want rejection")
 	}
-	good := Preset{Name: "Dobry", Members: []Member{
+	good := Preset{Name: "Good", Members: []Member{
 		member("m1", "matt", "matt"), member("m2", "kowal", "kowal")}}
 	if err := store.Add(good); err != nil {
 		t.Fatalf("Add(good): %v", err)
@@ -424,10 +424,10 @@ func TestPresetStore_AddValidatesRosterAndDuplicates(t *testing.T) {
 	if err := store.Add(good); err == nil {
 		t.Fatal("Add(duplicate name) = nil error, want rejection")
 	}
-	if !store.Remove("dobry") {
-		t.Fatal("Remove(dobry) = false, want true (name match is case-insensitive)")
+	if !store.Remove("good") {
+		t.Fatal("Remove(good) = false, want true (name match is case-insensitive)")
 	}
-	if store.Find("dobry") != nil {
+	if store.Find("good") != nil {
 		t.Fatal("Find after Remove = non-nil")
 	}
 }
@@ -520,10 +520,10 @@ func TestRosterFor_DerivesUniqueHandlesAndIds(t *testing.T) {
 
 func TestSlug(t *testing.T) {
 	cases := map[string]string{
-		"Sztab Orca": "sztab-orca",
-		"  Team  ":   "team",
-		"!!!":        "room",
-		"a__b":       "a-b",
+		"Squad Alpha": "squad-alpha",
+		"  Team  ":    "team",
+		"!!!":         "room",
+		"a__b":        "a-b",
 	}
 	for in, want := range cases {
 		if got := Slug(in); got != want {
@@ -551,91 +551,75 @@ func TestSlug_BoundsDerivedRoomIDs(t *testing.T) {
 	}
 }
 
-// ── orientation (agents must know their project + the Orca browser flow) ─────
+// ── orientation (agents must know their project) ─────────────────────────────
 
 func TestOrientation_Empty(t *testing.T) {
 	if !(Orientation{}).Empty() {
 		t.Error("zero Orientation should be empty")
 	}
-	if (Orientation{Worktree: "active"}).Empty() {
-		t.Error("a worktree selector is not empty")
+	if (Orientation{Project: "app"}).Empty() {
+		t.Error("a project label is not empty")
 	}
-	if (Orientation{Path: "E:/x"}).Empty() {
+	if (Orientation{Path: "/srv/app"}).Empty() {
 		t.Error("a path is not empty")
 	}
 }
 
-func TestOrientation_BlockNamesTheProjectAndTheBrowserFlow(t *testing.T) {
+func TestOrientation_BlockNamesTheProjectAndDirectory(t *testing.T) {
 	o := Orientation{
-		Project:  "HermesHarness",
-		Path:     "E:/orca/workspaces/HermesHarness",
-		Worktree: "id:1c0a9030::E:/orca/workspaces/HermesHarness",
+		Project: "HermesHarness",
+		Path:    "/home/dev/projects/HermesHarness",
+		RoomDir: "/home/dev/projects/HermesHarness/.rooms/r1",
 	}
 	block := o.Block()
 	for _, want := range []string{
 		OrientationMarker,
-		"HermesHarness",
-		"E:/orca/workspaces/HermesHarness",
-		"id:1c0a9030::E:/orca/workspaces/HermesHarness",
-		// The browser sequence has to be spelled out: an agent that does
-		// not know to create a tab first reports "browser unavailable".
-		"orca_tab_create",
-		"browserPageId",
-		"orca_browser_goto",
-		"orca_browser_snapshot",
-		"orca_file_open",
+		"project: HermesHarness",
+		"directory: /home/dev/projects/HermesHarness",
+		HandoffReceiptPrefix,
+		"/home/dev/projects/HermesHarness/.rooms/r1",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("orientation block missing %q:\n%s", want, block)
 		}
+	}
+	// The project lines come before the hand-off contract.
+	if pi, hi := strings.Index(block, "project: "), strings.Index(block, "[room hand-off contract"); pi < 0 || hi < pi {
+		t.Errorf("hand-off block must follow the project lines:\n%s", block)
 	}
 	if (Orientation{}).Block() != "" {
 		t.Error("empty orientation should render nothing")
 	}
 }
 
-func TestOrientationFromEnv(t *testing.T) {
-	worktree := t.TempDir()
-	raw := "1c0a9030-ef8a-473f-9531-b2803dd92bdf::" + worktree
-	t.Setenv("ORCA_WORKTREE_ID", raw)
-	o := OrientationFromEnv()
-	if o.Worktree != "id:"+raw {
-		t.Errorf("Worktree = %q", o.Worktree)
+func TestOrientationFromDir(t *testing.T) {
+	dir := t.TempDir()
+	o := OrientationFromDir(dir)
+	if o.Path != filepath.Clean(dir) || o.Project != filepath.Base(dir) {
+		t.Errorf("OrientationFromDir(%q) = path %q project %q", dir, o.Path, o.Project)
 	}
-	if o.Path != worktree || o.Project != filepath.Base(worktree) {
-		t.Errorf("Path/Project = %q / %q", o.Path, o.Project)
+	if !OrientationFromDir("").Empty() || !OrientationFromDir("   ").Empty() {
+		t.Error("an empty directory should give an empty orientation")
 	}
-	t.Setenv("ORCA_WORKTREE_ID", "")
-	if !OrientationFromEnv().Empty() {
-		t.Error("no ORCA_WORKTREE_ID should give an empty orientation")
+
+	// A relative directory is made absolute against the working directory.
+	t.Chdir(dir)
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rel := OrientationFromDir("sub")
+	if !filepath.IsAbs(rel.Path) || filepath.Base(rel.Path) != "sub" || rel.Project != "sub" {
+		t.Errorf("OrientationFromDir(\"sub\") = %+v, want an absolute path ending in sub", rel)
 	}
 }
 
-func TestOrientationFromWorktree(t *testing.T) {
-	worktree := t.TempDir()
-	cases := []struct {
-		sel         string
-		wantPath    string
-		wantProject string
-	}{
-		{"id:1c0a9030::" + worktree, worktree, filepath.Base(worktree)},
-		{"path:" + worktree, worktree, filepath.Base(worktree)},
-		{"name:flue-agents", "", "flue-agents"},
-		{"active", "", ""},
-		{"", "", ""},
-	}
-	for _, tc := range cases {
-		got := OrientationFromWorktree(tc.sel)
-		if got.Path != tc.wantPath || got.Project != tc.wantProject {
-			t.Errorf("OrientationFromWorktree(%q) = path %q project %q, want %q / %q",
-				tc.sel, got.Path, got.Project, tc.wantPath, tc.wantProject)
-		}
-		if tc.sel != "" && got.Worktree != tc.sel {
-			t.Errorf("OrientationFromWorktree(%q) kept selector %q", tc.sel, got.Worktree)
-		}
-	}
-	if !OrientationFromWorktree("").Empty() {
-		t.Error("an empty selector should give an empty orientation")
+func TestDefaultOrientation_IsTheWorkingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	o := DefaultOrientation()
+	wd, _ := os.Getwd()
+	if o.Path != filepath.Clean(wd) || o.Project != filepath.Base(wd) {
+		t.Errorf("DefaultOrientation() = %+v, want the working directory %q", o, wd)
 	}
 }
 
@@ -660,17 +644,17 @@ func TestClient_SendOpening_PrependsContextOnTheFirstMessage(t *testing.T) {
 		}
 	})
 	c := dialTestClient(t, wsURL)
-	orient := Orientation{Project: "HermesHarness", Path: "E:/orca/ws/HermesHarness", Worktree: "active"}
-	if _, err := c.SendOpening(context.Background(), "r1", "co robimy?", "main", orient); err != nil {
+	orient := Orientation{Project: "HermesHarness", Path: "/home/dev/projects/HermesHarness"}
+	if _, err := c.SendOpening(context.Background(), "r1", "what are we doing?", "main", orient); err != nil {
 		t.Fatalf("SendOpening: %v", err)
 	}
 	if len(sendTexts) != 1 {
 		t.Fatalf("send calls = %d, want 1", len(sendTexts))
 	}
-	if !strings.Contains(sendTexts[0], "kontekst projektu") || !strings.Contains(sendTexts[0], "orca_tab_create") {
+	if !strings.Contains(sendTexts[0], OrientationMarker) || !strings.Contains(sendTexts[0], "directory: /home/dev/projects/HermesHarness") {
 		t.Fatalf("first message missing the project context: %s", sendTexts[0])
 	}
-	if !strings.Contains(sendTexts[0], "co robimy?") {
+	if !strings.Contains(sendTexts[0], "what are we doing?") {
 		t.Fatalf("first message lost the user text: %s", sendTexts[0])
 	}
 	if n := strings.Count(sendTexts[0], DiscussionBlock()); n != 1 {
@@ -718,7 +702,7 @@ func TestClient_SendOpening_CarriesTheTalkContractWithoutOrientation(t *testing.
 		}
 	})
 	c := dialTestClient(t, wsURL)
-	if _, err := c.SendOpening(context.Background(), "r1", "co robimy?", "main", Orientation{}); err != nil {
+	if _, err := c.SendOpening(context.Background(), "r1", "what are we doing?", "main", Orientation{}); err != nil {
 		t.Fatalf("SendOpening: %v", err)
 	}
 	if len(sendTexts) != 1 {
@@ -756,20 +740,20 @@ func TestClient_SendOpening_LeavesLaterMessagesAlone(t *testing.T) {
 		}
 	})
 	c := dialTestClient(t, wsURL)
-	orient := Orientation{Project: "HermesHarness", Worktree: "active"}
-	if _, err := c.SendOpening(context.Background(), "r1", "drugie pytanie", "main", orient); err != nil {
+	orient := Orientation{Project: "HermesHarness"}
+	if _, err := c.SendOpening(context.Background(), "r1", "second question", "main", orient); err != nil {
 		t.Fatalf("SendOpening: %v", err)
 	}
 	if len(sendTexts) != 1 {
 		t.Fatalf("send calls = %d, want 1", len(sendTexts))
 	}
-	if strings.Contains(sendTexts[0], "kontekst projektu") {
+	if strings.Contains(sendTexts[0], OrientationMarker) {
 		t.Fatalf("context repeated on a later message: %s", sendTexts[0])
 	}
 	if strings.Contains(sendTexts[0], DiscussionBlock()) {
 		t.Fatalf("talk contract repeated on a later message: %s", sendTexts[0])
 	}
-	if sendTexts[0] != "drugie pytanie" {
+	if sendTexts[0] != "second question" {
 		t.Fatalf("later message must be sent unchanged, got: %s", sendTexts[0])
 	}
 }

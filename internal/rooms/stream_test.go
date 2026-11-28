@@ -4,7 +4,7 @@ import "testing"
 
 func stEvent(seq int, kind, profile string, payload map[string]any) Event {
 	return Event{
-		RoomID: "sztab", Seq: seq, Kind: kind,
+		RoomID: "squad", Seq: seq, Kind: kind,
 		Actor:     Actor{Kind: "member", ID: "m1", Profile: profile, DisplayName: displayNameFor(profile)},
 		Payload:   payload,
 		CreatedAt: float64(1700000000 + seq),
@@ -118,8 +118,8 @@ func TestStreamsFor_KeepsFirstAppearanceOrder(t *testing.T) {
 	events := []Event{
 		stEvent(1, "turn.started", "kowal", nil),
 		stEvent(2, "turn.started", "matt", nil),
-		stEvent(3, "message.member", "matt", map[string]any{"text": "ja pierwszy"}),
-		stEvent(4, "message.member", "kowal", map[string]any{"text": "ja drugi"}),
+		stEvent(3, "message.member", "matt", map[string]any{"text": "me first"}),
+		stEvent(4, "message.member", "kowal", map[string]any{"text": "me second"}),
 	}
 	got := StreamsFor(events)
 	if len(got) != 2 {
@@ -133,7 +133,7 @@ func TestStreamsFor_KeepsFirstAppearanceOrder(t *testing.T) {
 func TestStreamsFor_NewTurnResetsTheText(t *testing.T) {
 	events := []Event{
 		stEvent(1, "turn.started", "matt", nil),
-		stEvent(2, "message.member", "matt", map[string]any{"text": "pierwsza odpowiedz"}),
+		stEvent(2, "message.member", "matt", map[string]any{"text": "first answer"}),
 		stEvent(3, "turn.started", "matt", nil),
 	}
 	got := StreamsFor(events)
@@ -168,7 +168,7 @@ func TestIsStreamDelta(t *testing.T) {
 		{name: "kind", ev: stEvent(1, "message.member.delta", "matt", nil), want: true},
 		{name: "partial flag", ev: stEvent(2, "message.member", "matt", map[string]any{"partial": true}), want: true},
 		{name: "streaming flag", ev: stEvent(3, "message.member", "matt", map[string]any{"streaming": true}), want: true},
-		{name: "final message", ev: stEvent(4, "message.member", "matt", map[string]any{"text": "gotowe"}), want: false},
+		{name: "final message", ev: stEvent(4, "message.member", "matt", map[string]any{"text": "done"}), want: false},
 		{name: "turn event", ev: stEvent(5, "turn.started", "matt", nil), want: false},
 	}
 	for _, tc := range tests {
@@ -182,7 +182,7 @@ func TestIsStreamDelta(t *testing.T) {
 
 func TestStreamsFor_IgnoresUserTurnsWhenTrackingReplies(t *testing.T) {
 	events := []Event{
-		{Kind: "message.user", Seq: 1, Payload: map[string]any{"text": "co robimy?"}},
+		{Kind: "message.user", Seq: 1, Payload: map[string]any{"text": "what are we doing?"}},
 		stEvent(2, "turn.started", "matt", nil),
 	}
 	got := StreamsFor(events)

@@ -14,16 +14,16 @@ func TestParseMentions_ReadsTheGatewayGrammar(t *testing.T) {
 		offset  int
 	}{
 		{name: "empty", text: "", handles: nil},
-		{name: "no mention", text: "co robimy?", handles: nil},
+		{name: "no mention", text: "what are we doing?", handles: nil},
 		{name: "single", text: "@matt status?", handles: []string{"matt"}, offset: 0},
-		{name: "mid sentence", text: "hej @kowal sprawdz", handles: []string{"kowal"}, offset: 4},
-		{name: "trailing punctuation", text: "@matt, zrob to", handles: []string{"matt"}},
+		{name: "mid sentence", text: "hey @kowal check", handles: []string{"kowal"}, offset: 4},
+		{name: "trailing punctuation", text: "@matt, do it", handles: []string{"matt"}},
 		{name: "all", text: "@all brief", handles: []string{"all"}, all: true},
 		{name: "everyone", text: "@everyone brief", handles: []string{"everyone"}, all: true},
 		{name: "dotted handle", text: "@hermes.lead ok", handles: []string{"hermes.lead"}},
 		{name: "colon handle", text: "@agent:2 ok", handles: []string{"agent:2"}},
 		{name: "leading underscore is not a mention", text: "@_matt ok", handles: nil},
-		{name: "email is not a mention", text: "napisz na a@b.com", handles: nil},
+		{name: "email is not a mention", text: "write to a@b.com", handles: nil},
 		{name: "handle after a dot is not a mention", text: "x.@matt", handles: nil},
 		{name: "uppercase is folded", text: "@MATT", handles: []string{"matt"}},
 	}
@@ -64,7 +64,7 @@ func TestParseMentions_KeepsEveryMentionInOrder(t *testing.T) {
 func TestResolveMentions_MatchesRosterAndReportsUnknown(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal", "olesno-lead-ops"})
 
-	targets, unknown, all := ResolveMentions("@matt @olesno-lead-ops co robimy?", roster)
+	targets, unknown, all := ResolveMentions("@matt @olesno-lead-ops what are we doing?", roster)
 	if all {
 		t.Error("all = true, want false")
 	}
@@ -90,9 +90,9 @@ func TestResolveMentions_MatchesRosterAndReportsUnknown(t *testing.T) {
 // answers.
 func TestRoute_BroadcastIsTheDefault(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal"})
-	got, next := Route("co robimy?", roster, RouteBroadcast, "", 0)
+	got, next := Route("what are we doing?", roster, RouteBroadcast, "", 0)
 
-	if got.Text != "co robimy?" {
+	if got.Text != "what are we doing?" {
 		t.Errorf("text = %q, want it untouched", got.Text)
 	}
 	if len(got.Targets) != 2 || got.Explicit {
@@ -114,14 +114,14 @@ func TestRoute_BroadcastIsTheDefault(t *testing.T) {
 func TestRoute_ExplicitMentionWinsInEveryMode(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal"})
 	for _, mode := range []RoutingMode{RouteBroadcast, RouteModerator, RouteRoundRobin} {
-		got, _ := Route("@kowal tylko ty", roster, mode, "matt", 0)
+		got, _ := Route("@kowal only you", roster, mode, "matt", 0)
 		if !got.Explicit {
 			t.Errorf("%s: explicit = false, want true", mode)
 		}
 		if len(got.Targets) != 1 || got.Targets[0].Profile != "kowal" {
 			t.Errorf("%s: targets = %+v, want kowal only", mode, got.Targets)
 		}
-		if got.Text != "@kowal tylko ty" {
+		if got.Text != "@kowal only you" {
 			t.Errorf("%s: text = %q, want it sent as written", mode, got.Text)
 		}
 	}
@@ -129,12 +129,12 @@ func TestRoute_ExplicitMentionWinsInEveryMode(t *testing.T) {
 
 func TestRoute_ModeratorAddsTheMentionForTheChosenMember(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal"})
-	got, next := Route("co robimy?", roster, RouteModerator, "kowal", 1)
+	got, next := Route("what are we doing?", roster, RouteModerator, "kowal", 1)
 
 	if len(got.Targets) != 1 || got.Targets[0].Profile != "kowal" {
 		t.Fatalf("targets = %+v, want kowal", got.Targets)
 	}
-	if got.Text != "@kowal co robimy?" {
+	if got.Text != "@kowal what are we doing?" {
 		t.Errorf("text = %q, want the mention prepended so the gateway routes it", got.Text)
 	}
 	if next != 1 {
@@ -150,7 +150,7 @@ func TestRoute_RoundRobinWalksTheRoster(t *testing.T) {
 	index := 0
 	var picked []string
 	for i := 0; i < 4; i++ {
-		got, next := Route("dalej", roster, RouteRoundRobin, "", index)
+		got, next := Route("next", roster, RouteRoundRobin, "", index)
 		picked = append(picked, got.Targets[0].Profile)
 		index = next
 	}
@@ -164,7 +164,7 @@ func TestRoute_RoundRobinWalksTheRoster(t *testing.T) {
 
 func TestRoute_RoundRobinSurvivesANegativeCursor(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal"})
-	got, next := Route("dalej", roster, RouteRoundRobin, "", -3)
+	got, next := Route("next", roster, RouteRoundRobin, "", -3)
 	if len(got.Targets) != 1 {
 		t.Fatalf("targets = %+v, want one member", got.Targets)
 	}
@@ -175,7 +175,7 @@ func TestRoute_RoundRobinSurvivesANegativeCursor(t *testing.T) {
 
 func TestRoute_ModeratorFallsBackToTheFirstMember(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal"})
-	got, _ := Route("status?", roster, RouteModerator, "nie-ma-takiego", 0)
+	got, _ := Route("status?", roster, RouteModerator, "no-such-member", 0)
 	if len(got.Targets) != 1 || got.Targets[0].Profile != "matt" {
 		t.Fatalf("targets = %+v, want the first member as fallback", got.Targets)
 	}
@@ -186,9 +186,9 @@ func TestRoute_ModeratorFallsBackToTheFirstMember(t *testing.T) {
 
 func TestRoute_UnknownMentionIsSentAsWritten(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal"})
-	got, _ := Route("@ghost hej", roster, RouteModerator, "matt", 0)
+	got, _ := Route("@ghost hey", roster, RouteModerator, "matt", 0)
 
-	if got.Text != "@ghost hej" {
+	if got.Text != "@ghost hey" {
 		t.Errorf("text = %q, want it untouched — the gateway decides", got.Text)
 	}
 	if len(got.Targets) != 0 {
@@ -201,8 +201,8 @@ func TestRoute_UnknownMentionIsSentAsWritten(t *testing.T) {
 
 func TestRoute_EmptyRosterIsReportedNotPanicked(t *testing.T) {
 	for _, mode := range []RoutingMode{RouteBroadcast, RouteModerator, RouteRoundRobin} {
-		got, _ := Route("hej", nil, mode, "matt", 0)
-		if got.Text != "hej" {
+		got, _ := Route("hey", nil, mode, "matt", 0)
+		if got.Text != "hey" {
 			t.Errorf("%s: text = %q, want it untouched", mode, got.Text)
 		}
 		if len(got.Targets) != 0 {
@@ -213,7 +213,7 @@ func TestRoute_EmptyRosterIsReportedNotPanicked(t *testing.T) {
 
 func TestRoute_UnknownModeIsBroadcastWithANotice(t *testing.T) {
 	roster := RosterFor([]string{"matt", "kowal"})
-	got, _ := Route("hej", roster, RoutingMode("wszyscy-naraz"), "", 0)
+	got, _ := Route("hey", roster, RoutingMode("everyone-at-once"), "", 0)
 	if got.Mode != RouteBroadcast {
 		t.Errorf("mode = %q, want broadcast", got.Mode)
 	}
@@ -238,7 +238,7 @@ func TestParseRoutingMode(t *testing.T) {
 		{in: "round_robin", want: RouteRoundRobin},
 		{in: "rr", want: RouteRoundRobin},
 		{in: "  MODERATOR  ", want: RouteModerator},
-		{in: "dyktator", wantErr: true},
+		{in: "dictator", wantErr: true},
 	}
 	for _, tc := range tests {
 		got, err := ParseRoutingMode(tc.in)

@@ -17,12 +17,12 @@ import (
 func sixMemberHeaderModel(t *testing.T) roomsModel {
 	t.Helper()
 	m := v2Model(t)
-	profiles := []string{"anna", "borys", "cezary", "dorota", "edward", "franek"}
-	room := liveRoom("sztab", "Sztab", profiles...)
+	profiles := []string{"anna", "bruce", "carter", "daphne", "edward", "fraser"}
+	room := liveRoom("squad", "Squad", profiles...)
 	m.openRoom = &room
 	// One round, two member messages: `round 1/3 · 2/10 messages`.
 	m.page.Events = []rooms.Event{
-		ruleEv(1, "message.user", "", "co robimy?", -1),
+		ruleEv(1, "message.user", "", "what are we doing?", -1),
 		ruleEv(2, "message.member", "matt", "a", 0),
 		ruleEv(3, "message.member", "kowal", "b", 0),
 	}
@@ -35,7 +35,7 @@ func TestRoomsHeader_SixMembersKeepHandlesAndBudgetInline(t *testing.T) {
 
 	out := ansi.Strip(m.View())
 
-	for _, profile := range []string{"anna", "borys", "cezary", "dorota", "edward", "franek"} {
+	for _, profile := range []string{"anna", "bruce", "carter", "daphne", "edward", "fraser"} {
 		if handle := "@" + rooms.HandleFor(profile); !strings.Contains(out, handle) {
 			t.Errorf("header is missing %s:\n%s", handle, out)
 		}

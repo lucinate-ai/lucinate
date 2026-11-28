@@ -53,11 +53,11 @@ func commitAll(t *testing.T, dir, message string) {
 func setupBriefRepo(t *testing.T) string {
 	t.Helper()
 	dir := initBriefRepo(t)
-	writeBriefTestFile(t, filepath.Join(dir, "README.md"), "# Demo\n\nOpis projektu.\n")
+	writeBriefTestFile(t, filepath.Join(dir, "README.md"), "# Demo\n\nProject description.\n")
 	writeBriefTestFile(t, filepath.Join(dir, "AGENTS.md"),
-		"# Zasady\n\n- pierwsza zasada\n- druga zasada\n\nzwykły akapit\n")
+		"# Rules\n\n- first rule\n- second rule\n\nplain paragraph\n")
 	writeBriefTestFile(t, filepath.Join(dir, "openspec", "changes", "feat-x", "tasks.md"),
-		"# Zadania\n\n- [ ] zrobić X\n- [x] już zrobione\n")
+		"# Tasks\n\n- [ ] do X\n- [x] already done\n")
 	commitAll(t, dir, "content")
 	return dir
 }
@@ -65,7 +65,7 @@ func setupBriefRepo(t *testing.T) string {
 func setupNoReadmeRepo(t *testing.T) string {
 	t.Helper()
 	dir := initBriefRepo(t)
-	writeBriefTestFile(t, filepath.Join(dir, "AGENTS.md"), "- tylko zasada\n")
+	writeBriefTestFile(t, filepath.Join(dir, "AGENTS.md"), "- only rule\n")
 	commitAll(t, dir, "rules")
 	return dir
 }
@@ -73,7 +73,7 @@ func setupNoReadmeRepo(t *testing.T) string {
 func setupPlainDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	writeBriefTestFile(t, filepath.Join(dir, "README.md"), "# Sam katalog\n")
+	writeBriefTestFile(t, filepath.Join(dir, "README.md"), "# Just a directory\n")
 	return dir
 }
 
@@ -118,10 +118,10 @@ func TestBuildBrief_Sections(t *testing.T) {
 			if got := strings.Contains(md, "## README"); got != tc.wantReadme {
 				t.Errorf("README section = %v, want %v:\n%s", got, tc.wantReadme, md)
 			}
-			if got := strings.Contains(md, "## Zasady (AGENTS.md)"); got != tc.wantRules {
+			if got := strings.Contains(md, "## Rules (AGENTS.md)"); got != tc.wantRules {
 				t.Errorf("rules section = %v, want %v:\n%s", got, tc.wantRules, md)
 			}
-			if got := strings.Contains(md, "## Zadania (openspec)"); got != tc.wantTasks {
+			if got := strings.Contains(md, "## Tasks (openspec)"); got != tc.wantTasks {
 				t.Errorf("tasks section = %v, want %v:\n%s", got, tc.wantTasks, md)
 			}
 			if len(md) >= maxBriefBytes {
@@ -164,13 +164,13 @@ func TestBuildBrief_FullSectionsCarryTheirContent(t *testing.T) {
 	if resolvedPath(t, b.Path) != root {
 		t.Errorf("Path = %q, want %q", b.Path, root)
 	}
-	if len(b.Rules) != 2 || b.Rules[0] != "- pierwsza zasada" {
+	if len(b.Rules) != 2 || b.Rules[0] != "- first rule" {
 		t.Errorf("Rules = %v, want the two bullets from AGENTS.md", b.Rules)
 	}
-	if !strings.Contains(b.Readme, "Opis projektu.") {
+	if !strings.Contains(b.Readme, "Project description.") {
 		t.Errorf("Readme = %q, want the README body", b.Readme)
 	}
-	if len(b.Tasks) != 1 || b.Tasks[0] != "zrobić X" {
+	if len(b.Tasks) != 1 || b.Tasks[0] != "do X" {
 		t.Errorf("Tasks = %v, want the one unchecked item", b.Tasks)
 	}
 }
@@ -181,22 +181,22 @@ func TestBuildBrief_FullSectionsCarryTheirContent(t *testing.T) {
 func TestBriefFallsBackToDirsAndHandoffFiles(t *testing.T) {
 	dir := initBriefRepo(t)
 	writeBriefTestFile(t, filepath.Join(dir, "app", "main.go"), "package main\n")
-	writeBriefTestFile(t, filepath.Join(dir, "docs", "HANDOFF-x.md"), "# Handoff\n\nstan prac\n")
+	writeBriefTestFile(t, filepath.Join(dir, "docs", "HANDOFF-x.md"), "# Handoff\n\nwork status\n")
 
 	b, err := BuildBrief(dir)
 	if err != nil {
 		t.Fatalf("BuildBrief: %v", err)
 	}
 	md := b.Markdown()
-	for _, section := range []string{"## Co tu jest", "## Handoff", "## Brudne pliki"} {
+	for _, section := range []string{"## What is here", "## Handoff", "## Dirty files"} {
 		if !strings.Contains(md, section) {
 			t.Errorf("missing %q section:\n%s", section, md)
 		}
 	}
 	if !strings.Contains(md, "- app/\n- docs/\n") {
-		t.Errorf("Co tu jest does not list the top-level dirs in order:\n%s", md)
+		t.Errorf("What is here does not list the top-level dirs in order:\n%s", md)
 	}
-	if !strings.Contains(md, "HANDOFF-x.md") || !strings.Contains(md, "stan prac") {
+	if !strings.Contains(md, "HANDOFF-x.md") || !strings.Contains(md, "work status") {
 		t.Errorf("Handoff does not quote the fallback file:\n%s", md)
 	}
 	if len(md) > maxBriefBytes {
@@ -325,7 +325,7 @@ func TestBriefPointer_WritesTheBriefAndQuotesIt(t *testing.T) {
 	if !strings.Contains(pointer, "brief: ") || !strings.Contains(pointer, " sha=") {
 		t.Fatalf("pointer missing path/digest: %q", pointer)
 	}
-	if !strings.Contains(pointer, "Przeczytaj brief przed odpowiedzią") {
+	if !strings.Contains(pointer, "Read the brief before replying") {
 		t.Fatalf("pointer missing the instruction line: %q", pointer)
 	}
 	if len(pointer) > 300 {

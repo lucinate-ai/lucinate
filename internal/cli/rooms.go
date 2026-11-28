@@ -226,7 +226,7 @@ func roomsList(ctx context.Context, args []string, out io.Writer) error {
 	fmt.Fprintf(out, "%s — %s\n\n", conn.Name, conn.URL)
 	if len(list) == 0 {
 		fmt.Fprintln(out, "no rooms yet. Create one:")
-		fmt.Fprintln(out, "  lucinate rooms create --name Sztab --profiles matt,kowal")
+		fmt.Fprintln(out, "  lucinate rooms create --name Squad --profiles matt,kowal")
 		fmt.Fprintln(out, "or start from a predefined room:")
 		fmt.Fprintln(out, "  lucinate rooms presets")
 		return nil
@@ -338,7 +338,7 @@ func roomsPresets(args []string, out io.Writer) error {
 	if len(store.Presets) == 0 {
 		fmt.Fprintf(out, "no predefined rooms in %s\n\n", path)
 		fmt.Fprintln(out, "Save one while creating a room:")
-		fmt.Fprintln(out, "  lucinate rooms create --name Sztab --profiles matt,kowal --save")
+		fmt.Fprintln(out, "  lucinate rooms create --name Squad --profiles matt,kowal --save")
 		return nil
 	}
 	fmt.Fprintf(out, "predefined rooms (%s):\n\n", path)
@@ -358,7 +358,7 @@ func roomsPresets(args []string, out io.Writer) error {
 func roomsCreate(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("rooms create", flag.ContinueOnError)
 	fs.SetOutput(out)
-	var connection, name, profiles, roomID, thread, worktree string
+	var connection, name, profiles, roomID, thread, project string
 	var save, asJSON bool
 	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
@@ -366,7 +366,7 @@ func roomsCreate(ctx context.Context, args []string, out io.Writer) error {
 	fs.StringVar(&profiles, "profiles", "", "comma-separated Hermes profiles to invite (2-6, required)")
 	fs.StringVar(&roomID, "room-id", "", "room id (defaults to a slug of --name)")
 	fs.StringVar(&thread, "thread", rooms.DefaultThreadID, "conversation thread id")
-	fs.StringVar(&worktree, "worktree", "", "Orca worktree selector this room works in (default: ORCA_WORKTREE_ID)")
+	fs.StringVar(&project, "project", "", "project directory this room works in (default: the working directory)")
 	fs.BoolVar(&save, "save", false, "also save this roster as a predefined room")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	fs.Usage = func() { printRoomsUsage(fs.Output()) }
@@ -387,13 +387,14 @@ func roomsCreate(ctx context.Context, args []string, out io.Writer) error {
 	if roomID == "" {
 		roomID = rooms.Slug(name)
 	}
-	if strings.TrimSpace(worktree) == "" {
-		worktree = rooms.OrientationFromEnv().Worktree
+	projectOrient := rooms.DefaultOrientation()
+	if strings.TrimSpace(project) != "" {
+		projectOrient = rooms.OrientationFromDir(project)
 	}
 	// The room's shared directory exists before the room does: members write
 	// handoffs there from their very first turn, and the first message hands
 	// out exactly this path.
-	if _, err := rooms.OrientationFromWorktree(worktree).WithRoomDir(roomID); err != nil {
+	if _, err := projectOrient.WithRoomDir(roomID); err != nil {
 		return err
 	}
 
@@ -409,13 +410,13 @@ func roomsCreate(ctx context.Context, args []string, out io.Writer) error {
 	// groups.create may have minted a new id (the requested one was
 	// tombstoned or taken), so the directory that exists is the one under
 	// the id the room actually got.
-	orient, err := rooms.OrientationFromWorktree(worktree).WithRoomDir(room.RoomID)
+	orient, err := projectOrient.WithRoomDir(room.RoomID)
 	if err != nil {
 		return err
 	}
 	if save {
 		if err := savePreset(rooms.Preset{Name: name, RoomID: room.RoomID, ThreadID: thread,
-			Members: members, Worktree: worktree}); err != nil {
+			Members: members, Project: projectOrient.Path}); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: room created but preset not saved: %v\n", err)
 		}
 	}
@@ -427,13 +428,11 @@ func roomsCreate(ctx context.Context, args []string, out io.Writer) error {
 	for _, m := range room.Members {
 		fmt.Fprintf(out, "  @%-16s %s\n", m.Handle, m.Profile)
 	}
-	if orient := rooms.OrientationFromWorktree(worktree); !orient.Empty() {
-		fmt.Fprintf(out, "\nproject context sent to the members on the first message: %s\n", worktree)
-	} else {
-		fmt.Fprintln(out, "\nno project context — pass --worktree (or run from an Orca terminal) so the")
-		fmt.Fprintln(out, "members know which project they are working in and can drive its browser")
+	if projectOrient.Path != "" {
+		fmt.Fprintf(out, "\nproject context sent to the members on the first message: %s (%s)\n",
+			projectOrient.Project, projectOrient.Path)
 	}
-	fmt.Fprintf(out, "\nsay something:\n  lucinate rooms send %s \"co robimy?\"\n", room.RoomID)
+	fmt.Fprintf(out, "\nsay something:\n  lucinate rooms send %s \"what are we doing?\"\n", room.RoomID)
 	return nil
 }
 
@@ -479,7 +478,7 @@ func roomsFrom(ctx context.Context, args []string, out io.Writer) error {
 	}
 	// The directory exists before the gateway hears about the room, under the
 	// project the preset names.
-	if _, err := rooms.OrientationFromWorktree(preset.Worktree).WithRoomDir(preset.RoomID); err != nil {
+	if _, err := preset.Orientation().WithRoomDir(preset.RoomID); err != nil {
 		return err
 	}
 	client, conn, err := roomsDial(ctx, connection)
@@ -521,7 +520,7 @@ func roomsFrom(ctx context.Context, args []string, out io.Writer) error {
 	}
 	// The directory that exists is the one under the id the room actually
 	// got — after a minted id, the requested one was never used.
-	orient, err := rooms.OrientationFromWorktree(stored.Worktree).WithRoomDir(room.RoomID)
+	orient, err := stored.Orientation().WithRoomDir(room.RoomID)
 	if err != nil {
 		return err
 	}
@@ -539,12 +538,12 @@ func roomsFrom(ctx context.Context, args []string, out io.Writer) error {
 func roomsSend(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("rooms send", flag.ContinueOnError)
 	fs.SetOutput(out)
-	var connection, thread, worktree string
+	var connection, thread, project string
 	var asJSON bool
 	fs.StringVar(&connection, "connection", "", "saved connection name or ID")
 	fs.StringVar(&connection, "c", "", "short for --connection")
 	fs.StringVar(&thread, "thread", rooms.DefaultThreadID, "conversation thread id")
-	fs.StringVar(&worktree, "worktree", "", "Orca worktree selector for the project context (default: the room's predefined room, else ORCA_WORKTREE_ID)")
+	fs.StringVar(&project, "project", "", "project directory for the project context (default: the room's predefined room, else the working directory)")
 	fs.BoolVar(&asJSON, "json", false, "print JSON")
 	fs.Usage = func() { printRoomsUsage(fs.Output()) }
 	if err := fs.Parse(reorderFlagsFirst(fs, args)); err != nil {
@@ -568,7 +567,7 @@ func roomsSend(ctx context.Context, args []string, out io.Writer) error {
 	// The room's first message carries the project context AND the room's
 	// shared directory with its handoff contract, so the members know where
 	// they are, where to write, and what counts as proof of a write.
-	orient, err := resolveOrientation(roomID, worktree).WithRoomDir(roomID)
+	orient, err := resolveOrientation(roomID, project).WithRoomDir(roomID)
 	if err != nil {
 		return err
 	}
@@ -1013,19 +1012,19 @@ func roomsDisband(ctx context.Context, args []string, out io.Writer) error {
 
 // resolveOrientation picks the project context a room's first message
 // carries: an explicit flag wins, then the predefined room the room was
-// seated from, then the Orca terminal this command runs in.
-func resolveOrientation(roomID, flagWorktree string) rooms.Orientation {
-	if strings.TrimSpace(flagWorktree) != "" {
-		return rooms.OrientationFromWorktree(flagWorktree)
+// seated from, then the working directory this command runs in.
+func resolveOrientation(roomID, flagProject string) rooms.Orientation {
+	if strings.TrimSpace(flagProject) != "" {
+		return rooms.OrientationFromDir(flagProject)
 	}
 	if path, err := rooms.DefaultPresetsPath(); err == nil {
 		if store, err := rooms.LoadPresets(path); err == nil {
-			if p := store.Find(roomID); p != nil && strings.TrimSpace(p.Worktree) != "" {
-				return rooms.OrientationFromWorktree(p.Worktree)
+			if p := store.Find(roomID); p != nil {
+				return p.Orientation()
 			}
 		}
 	}
-	return rooms.OrientationFromEnv()
+	return rooms.DefaultOrientation()
 }
 
 func savePreset(p rooms.Preset) error {
@@ -1075,9 +1074,9 @@ func formatRoomEvent(ev rooms.Event, roster []rooms.Member) string {
 	case "turn.cancelled":
 		reason, _ := ev.Payload["reason"].(string)
 		if reason == "" {
-			return fmt.Sprintf("%s  · @%s — przerwano", stamp, speaker)
+			return fmt.Sprintf("%s  · @%s — interrupted", stamp, speaker)
 		}
-		return fmt.Sprintf("%s  · @%s — przerwano: %s", stamp, speaker, reason)
+		return fmt.Sprintf("%s  · @%s — interrupted: %s", stamp, speaker, reason)
 	case "room.activity":
 		return fmt.Sprintf("%s  · activity: %v", stamp, ev.Payload["status"])
 	case "member.unavailable":
@@ -1126,10 +1125,10 @@ Commands:
   profiles                     local Hermes profiles (the invite list)
   presets                      predefined rooms saved on this machine
   create --name N --profiles a,b[,c]
-         [--room-id ID] [--thread T] [--worktree SEL] [--save]
+         [--room-id ID] [--thread T] [--project DIR] [--save]
                                create a room and invite profiles
   from <preset> [--save]       create a room from a predefined room
-  send <room-id> <message...> [--worktree SEL]
+  send <room-id> <message...> [--project DIR]
                                post a message; the roster answers
   log <room-id> [--since N] [--follow] [--timeout D]
                                print the transcript

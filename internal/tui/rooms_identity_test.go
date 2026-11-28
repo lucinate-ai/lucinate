@@ -35,8 +35,8 @@ func TestTurnRowsNameTheMemberNotTheGateway(t *testing.T) {
 		Kind: "turn.cancelled", Actor: actor,
 		Payload: map[string]any{"member_id": "m1", "member_index": float64(0), "reason": "member turn cancelled"},
 	}
-	if got := ansi.Strip(formatRoomsEventStyled(cancelled, cancelled.Text(), assistantPrefixStyle, roster)); !strings.Contains(got, "@alojz — przerwano: member turn cancelled") {
-		t.Errorf("cancelled row = %q, want @alojz — przerwano: member turn cancelled", got)
+	if got := ansi.Strip(formatRoomsEventStyled(cancelled, cancelled.Text(), assistantPrefixStyle, roster)); !strings.Contains(got, "@alojz — interrupted: member turn cancelled") {
+		t.Errorf("cancelled row = %q, want @alojz — interrupted: member turn cancelled", got)
 	}
 }
 
@@ -74,7 +74,7 @@ func TestControlRowSaysWhatHappenedNotWhoOwnsIt(t *testing.T) {
 func TestTranscriptViewStopsReceiptHasNoInstallationID(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = []rooms.Event{{
-		RoomID: "sztab", Seq: 1, EventID: "e1", Kind: "room.stop_requested",
+		RoomID: "squad", Seq: 1, EventID: "e1", Kind: "room.stop_requested",
 		Actor:     rooms.Actor{Kind: "gateway", ID: "install:6361e5ff"},
 		Payload:   map[string]any{"cancelled": float64(1)},
 		CreatedAt: 1700000001,

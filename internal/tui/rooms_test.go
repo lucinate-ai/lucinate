@@ -28,9 +28,9 @@ func browseModel() roomsModel {
 	m := newRoomsModel(testRoomsOpener(nil), nil, true)
 	m.loaded = true
 	m.presets = rooms.PresetStore{Presets: []rooms.Preset{{
-		Name: "Sztab", RoomID: "sztab", Members: rooms.RosterFor([]string{"matt", "kowal"}),
+		Name: "Squad", RoomID: "squad", Members: rooms.RosterFor([]string{"matt", "kowal"}),
 	}}}
-	m.live = []rooms.Room{liveRoom("sztab-kowal", "Sztab Kowal", "matt", "kowal")}
+	m.live = []rooms.Room{liveRoom("squad-kowal", "Squad Kowal", "matt", "kowal")}
 	return m
 }
 
@@ -48,7 +48,7 @@ func TestRoomsModel_BrowseRendersPresetsThenLiveRooms(t *testing.T) {
 	}
 
 	out := m.View()
-	for _, want := range []string{"Sztab", "sztab-kowal", "predefined", "rooms on this gateway"} {
+	for _, want := range []string{"Squad", "squad-kowal", "predefined", "rooms on this gateway"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("browse view missing %q:\n%s", want, out)
 		}
@@ -163,7 +163,7 @@ func TestRoomsModel_DisbandRequiresConfirmation(t *testing.T) {
 	m.cursor = 1 // the live room
 
 	armed, cmd := m.handleKey(keyRune('x'))
-	if armed.confirmDisband != "sztab-kowal" {
+	if armed.confirmDisband != "squad-kowal" {
 		t.Fatalf("confirmDisband = %q, want the room id", armed.confirmDisband)
 	}
 	if cmd != nil {
@@ -187,7 +187,7 @@ func TestRoomsModel_DisbandRequiresConfirmation(t *testing.T) {
 func TestRoomsModel_TranscriptComposerAccumulatesAndBackspaces(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 
 	m, _ = m.handleKey(keyRune('h'))
 	m, _ = m.handleKey(keyRune('i'))
@@ -208,7 +208,7 @@ func TestRoomsModel_TranscriptComposerAccumulatesAndBackspaces(t *testing.T) {
 func TestRoomsModel_TranscriptEnterOnEmptyComposerIsANoop(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	next, cmd := m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd != nil {
 		t.Fatal("an empty composer must not send")
@@ -317,7 +317,7 @@ func TestWindowRows(t *testing.T) {
 func TestRoomsModel_TranscriptSlashCommandGoesBack(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	for _, r := range "/rooms" {
 		m, _ = m.handleKey(keyRune(r))
 	}
@@ -336,7 +336,7 @@ func TestRoomsModel_TranscriptSlashCommandGoesBack(t *testing.T) {
 func TestRoomsModel_TranscriptUnknownCommandIsRefusedNotSent(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	for _, r := range "/nonsense" {
 		m, _ = m.handleKey(keyRune(r))
 	}
@@ -355,7 +355,7 @@ func TestRoomsModel_TranscriptUnknownCommandIsRefusedNotSent(t *testing.T) {
 func TestRoomsModel_TranscriptBackslashEscapesACommandLine(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	for _, r := range `\rooms is fine` {
 		m, _ = m.handleKey(keyRune(r))
 	}
@@ -376,17 +376,17 @@ func TestRoomsModel_TranscriptBackslashEscapesACommandLine(t *testing.T) {
 func TestRoomsModel_TranscriptWindowsLongHistories(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	m.height = 20
-	m.composer = "piszac"
+	m.composer = "typing"
 	for i := 0; i < 200; i++ {
 		m.page.Events = append(m.page.Events, rooms.Event{
 			Kind: "message.member", Actor: rooms.Actor{DisplayName: "Matt"},
-			Payload: map[string]any{"text": fmt.Sprintf("linia %d", i)},
+			Payload: map[string]any{"text": fmt.Sprintf("line %d", i)},
 		})
 	}
 	out := m.View()
-	if !strings.Contains(out, "you › piszac") {
+	if !strings.Contains(out, "you › typing") {
 		t.Fatalf("composer pushed off-screen:\n%s", out)
 	}
 	if !strings.Contains(out, "earlier line(s) hidden") {
@@ -395,7 +395,7 @@ func TestRoomsModel_TranscriptWindowsLongHistories(t *testing.T) {
 	if n := strings.Count(out, "\n"); n > m.height {
 		t.Fatalf("view is %d lines for a %d-line terminal", n, m.height)
 	}
-	if !strings.Contains(out, "linia 199") {
+	if !strings.Contains(out, "line 199") {
 		t.Fatalf("the newest line must stay visible:\n%s", out)
 	}
 }
@@ -406,22 +406,22 @@ func TestRoomsModel_TranscriptWindowsLongHistories(t *testing.T) {
 func TestRoomsModel_TranscriptQueuesWhileTheRosterAnswers(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	m.working = true
 	m.lastProgress = time.Now() // the transcript is moving
 	// transcriptWith ends on a member message: a turn set is in flight.
 	m.page.Events = append(m.page.Events, rooms.Event{Kind: "message.member",
-		Actor: rooms.Actor{DisplayName: "Matt"}, Payload: map[string]any{"text": "pracuje"}})
+		Actor: rooms.Actor{DisplayName: "Matt"}, Payload: map[string]any{"text": "working"}})
 
-	for _, r := range "drugie" {
+	for _, r := range "second" {
 		m, _ = m.handleKey(keyRune(r))
 	}
 	next, cmd := m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd != nil {
 		t.Fatal("sending while the roster answers must not dispatch")
 	}
-	if len(next.queue) != 1 || next.queue[0] != "drugie" {
-		t.Fatalf("queue = %v, want [drugie]", next.queue)
+	if len(next.queue) != 1 || next.queue[0] != "second" {
+		t.Fatalf("queue = %v, want [second]", next.queue)
 	}
 	if next.composer != "" {
 		t.Fatalf("composer = %q, want it cleared", next.composer)
@@ -434,16 +434,16 @@ func TestRoomsModel_TranscriptQueuesWhileTheRosterAnswers(t *testing.T) {
 func TestRoomsModel_QueueDrainsWhenTheRosterSettles(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	m.working = true
-	m.queue = []string{"pierwsze", "drugie"}
+	m.queue = []string{"first", "second"}
 
 	next, cmd := m.Update(roomsStateMsg{working: false})
 	if cmd == nil {
 		t.Fatal("a settled roster should dispatch the queued message")
 	}
-	if len(next.queue) != 1 || next.queue[0] != "drugie" {
-		t.Fatalf("queue = %v, want [drugie] left", next.queue)
+	if len(next.queue) != 1 || next.queue[0] != "second" {
+		t.Fatalf("queue = %v, want [second] left", next.queue)
 	}
 	if !next.working {
 		t.Fatal("draining dispatches a send, so the roster is busy again")
@@ -467,10 +467,10 @@ func TestRoomsModel_QueueDrainsWhenTheRosterSettles(t *testing.T) {
 func TestRoomsModel_SecondMessageQueuesBeforeTheStatePoll(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 
 	// First send: the roster was idle, so it goes out.
-	sent, cmd := m.post("pierwsze")
+	sent, cmd := m.post("first")
 	if cmd == nil {
 		t.Fatal("the first message should be sent")
 	}
@@ -479,12 +479,12 @@ func TestRoomsModel_SecondMessageQueuesBeforeTheStatePoll(t *testing.T) {
 	}
 
 	// Second message, before any state poll: it must wait.
-	queued, cmd2 := sent.post("drugie")
+	queued, cmd2 := sent.post("second")
 	if cmd2 != nil {
 		t.Fatal("the second message must not be sent while the roster is busy")
 	}
-	if len(queued.queue) != 1 || queued.queue[0] != "drugie" {
-		t.Fatalf("queue = %v, want [drugie]", queued.queue)
+	if len(queued.queue) != 1 || queued.queue[0] != "second" {
+		t.Fatalf("queue = %v, want [second]", queued.queue)
 	}
 }
 
@@ -494,11 +494,11 @@ func TestRoomsModel_SecondMessageQueuesBeforeTheStatePoll(t *testing.T) {
 func TestRoomsModel_PasteInsertsIntoTheComposer(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
-	m.composer = "przed "
+	m.openRoomID = "squad-kowal"
+	m.composer = "before "
 
-	next, _ := m.Update(tea.PasteMsg{Content: "duży\nwielolinijkowy\ntekst"})
-	want := "przed duży\nwielolinijkowy\ntekst"
+	next, _ := m.Update(tea.PasteMsg{Content: "large\nmulti-line\ntext"})
+	want := "before large\nmulti-line\ntext"
 	if next.composer != want {
 		t.Fatalf("composer = %q, want %q", next.composer, want)
 	}
@@ -526,7 +526,7 @@ func TestSanitizePaste_NormalisesLineEndingsAndDropsControlChars(t *testing.T) {
 		{"a\x00b", "ab"},
 		{"a\x1b[31mb", "a[31mb"},
 		{"a\tb", "a\tb"},
-		{"bez zmian", "bez zmian"},
+		{"unchanged", "unchanged"},
 	}
 	for _, c := range cases {
 		if got := sanitizePaste(c.in); got != c.want {
@@ -541,15 +541,15 @@ func TestSanitizePaste_NormalisesLineEndingsAndDropsControlChars(t *testing.T) {
 func TestRoomsModel_MultiLineComposerShowsItsRowsAndFitsTheTerminal(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	m.width, m.height = 80, 24
-	m.composer = "linia1\nlinia2\nlinia3"
+	m.composer = "line1\nline2\nline3"
 
 	out := ansi.Strip(m.View())
 	if rows := strings.Count(out, "\n") + 1; rows > 24 {
 		t.Fatalf("the view grew to %d rows — the box is stretching", rows)
 	}
-	for _, want := range []string{"linia1", "linia2", "linia3"} {
+	for _, want := range []string{"line1", "line2", "line3"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the draft row %q is not rendered:\n%s", want, out)
 		}
@@ -563,13 +563,13 @@ func TestRoomsModel_MultiLineComposerShowsItsRowsAndFitsTheTerminal(t *testing.T
 func transcriptWith(n int) roomsModel {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	m.height = 24
 	m.width = 100
 	for i := 0; i < n; i++ {
 		m.page.Events = append(m.page.Events, rooms.Event{
 			Kind: "message.member", Actor: rooms.Actor{DisplayName: "Matt"},
-			Payload: map[string]any{"text": fmt.Sprintf("linia %d", i)},
+			Payload: map[string]any{"text": fmt.Sprintf("line %d", i)},
 		})
 	}
 	return m
@@ -578,7 +578,7 @@ func transcriptWith(n int) roomsModel {
 func visibleHistory(out string) []string {
 	var got []string
 	for _, l := range strings.Split(out, "\n") {
-		if i := strings.Index(l, "linia "); i >= 0 {
+		if i := strings.Index(l, "line "); i >= 0 {
 			got = append(got, strings.TrimSpace(l[i:]))
 		}
 	}
@@ -589,13 +589,13 @@ func visibleHistory(out string) []string {
 // below; End returns to the live tail.
 func TestRoomsModel_TranscriptScrollsBackThroughHistory(t *testing.T) {
 	m := transcriptWith(60)
-	if !strings.Contains(m.View(), "linia 59") {
+	if !strings.Contains(m.View(), "line 59") {
 		t.Fatalf("the live tail should show the newest line:\n%s", m.View())
 	}
 
 	m, _ = m.scrollTranscript(10)
 	back := m.View()
-	if strings.Contains(back, "linia 59") {
+	if strings.Contains(back, "line 59") {
 		t.Fatalf("after scrolling back the newest line should be out of view:\n%s", back)
 	}
 	if !strings.Contains(back, "newer line(s)") {
@@ -603,7 +603,7 @@ func TestRoomsModel_TranscriptScrollsBackThroughHistory(t *testing.T) {
 	}
 
 	m, _ = m.scrollTranscript(-10)
-	if got := m.View(); !strings.Contains(got, "linia 59") {
+	if got := m.View(); !strings.Contains(got, "line 59") {
 		t.Fatalf("scrolling down should return to the tail:\n%s", got)
 	}
 	if m.scroll != 0 {
@@ -623,7 +623,7 @@ func TestRoomsModel_ScrollIsClampedToTheHistory(t *testing.T) {
 		t.Fatalf("scroll = %d, want it clamped to %d (total %d minus one window)", m.scroll, want, total)
 	}
 	view := ansi.Strip(m.View())
-	if !strings.Contains(view, "linia 1\n") {
+	if !strings.Contains(view, "line 1\n") {
 		t.Fatalf("scrolled to the oldest end the transcript shows no history:\n%s", view)
 	}
 	if m, _ = m.scrollTranscript(-100000); m.scroll != 0 {
@@ -659,11 +659,11 @@ func TestRoomsModel_ScrolledViewKeepsItsPlaceOnNewEvents(t *testing.T) {
 
 	m, _ = m.Update(roomsLogMsg{page: rooms.LogPage{
 		Events: []rooms.Event{{Kind: "message.member", Actor: rooms.Actor{DisplayName: "Matt"},
-			Payload: map[string]any{"text": "nowa wiadomosc"}}},
+			Payload: map[string]any{"text": "new message"}}},
 		Cursor: 99,
 	}})
 
-	if strings.Contains(m.View(), "nowa wiadomosc") {
+	if strings.Contains(m.View(), "new message") {
 		t.Fatalf("a new message yanked the scrolled view:\n%s", m.View())
 	}
 	after := visibleHistory(m.View())
@@ -678,7 +678,7 @@ func TestRoomsModel_TranscriptWrapsLongLinesToThePaneWidth(t *testing.T) {
 	m.height = 24
 	m.page.Events = append(m.page.Events, rooms.Event{
 		Kind: "message.member", Actor: rooms.Actor{DisplayName: "Matt"},
-		Payload: map[string]any{"text": strings.Repeat("wyrazenie ", 30)},
+		Payload: map[string]any{"text": strings.Repeat("statement ", 30)},
 	})
 
 	for _, l := range m.transcriptLines() {
@@ -698,7 +698,7 @@ func TestRoomsModel_TranscriptWrapsLongLinesToThePaneWidth(t *testing.T) {
 // painted its own outside the box, below it.
 func TestRoomsModel_CursorSitsInsideTheComposer(t *testing.T) {
 	m := transcriptWith(3)
-	m.composer = "siema siema"
+	m.composer = "hello there"
 
 	cur := m.Cursor()
 	if cur == nil {
@@ -708,7 +708,7 @@ func TestRoomsModel_CursorSitsInsideTheComposer(t *testing.T) {
 
 	wantRow := -1
 	for i, l := range lines {
-		if strings.Contains(l, "you › siema siema") {
+		if strings.Contains(l, "you › hello there") {
 			wantRow = i
 		}
 	}
@@ -719,8 +719,8 @@ func TestRoomsModel_CursorSitsInsideTheComposer(t *testing.T) {
 		t.Fatalf("cursor row = %d, want %d (the composer line)", cur.Position.Y, wantRow)
 	}
 
-	idx := strings.Index(lines[wantRow], "siema siema")
-	wantCol := lipgloss.Width(lines[wantRow][:idx]) + lipgloss.Width("siema siema")
+	idx := strings.Index(lines[wantRow], "hello there")
+	wantCol := lipgloss.Width(lines[wantRow][:idx]) + lipgloss.Width("hello there")
 	if cur.Position.X != wantCol {
 		t.Fatalf("cursor col = %d, want %d", cur.Position.X, wantCol)
 	}
@@ -736,7 +736,7 @@ func TestRoomsModel_CursorSitsInsideTheComposer(t *testing.T) {
 // row's text, on the line being typed, inside the box.
 func TestRoomsModel_CursorFollowsTheMultiLineDraft(t *testing.T) {
 	m := transcriptWith(1)
-	m.composer = "linia1\nlinia2\nlinia3"
+	m.composer = "line1\nline2\nline3"
 
 	cur := m.Cursor()
 	if cur == nil {
@@ -744,11 +744,11 @@ func TestRoomsModel_CursorFollowsTheMultiLineDraft(t *testing.T) {
 	}
 	lines := strings.Split(ansi.Strip(m.View()), "\n")
 	row := lines[cur.Position.Y]
-	if !strings.Contains(row, "linia3") {
+	if !strings.Contains(row, "line3") {
 		t.Fatalf("cursor is not on the last visual line: %q", row)
 	}
-	idx := strings.Index(row, "linia3")
-	want := lipgloss.Width(row[:idx]) + lipgloss.Width("linia3")
+	idx := strings.Index(row, "line3")
+	want := lipgloss.Width(row[:idx]) + lipgloss.Width("line3")
 	if cur.Position.X != want {
 		t.Fatalf("cursor col = %d, want %d", cur.Position.X, want)
 	}
@@ -769,7 +769,7 @@ func TestRoomsModel_CursorIsHiddenOutsideTheTranscript(t *testing.T) {
 func TestAppModel_RoomsViewPositionsTheCursorInTheComposer(t *testing.T) {
 	m := AppModel{state: viewRooms, width: 100, height: 30}
 	m.roomsModel = transcriptWith(2)
-	m.roomsModel.composer = "siema siema"
+	m.roomsModel.composer = "hello there"
 
 	v := m.View()
 	if v.Cursor == nil {
@@ -779,7 +779,7 @@ func TestAppModel_RoomsViewPositionsTheCursorInTheComposer(t *testing.T) {
 	if v.Cursor.Position.Y >= len(lines) {
 		t.Fatalf("cursor row %d is past the %d-line view", v.Cursor.Position.Y, len(lines))
 	}
-	if !strings.Contains(lines[v.Cursor.Position.Y], "siema siema") {
+	if !strings.Contains(lines[v.Cursor.Position.Y], "hello there") {
 		t.Fatalf("the cursor is not on the composer line: %q", lines[v.Cursor.Position.Y])
 	}
 
@@ -841,7 +841,7 @@ func TestRoomsModel_StaleWorkingFlagDoesNotHoldMessagesForever(t *testing.T) {
 	// transcriptWith ends on message.member; a settle means the set finished.
 	m.page.Events = append(m.page.Events, rooms.Event{Kind: "turn.settled"})
 
-	next, cmd := m.post("nie czekaj wiecznie")
+	next, cmd := m.post("do not wait forever")
 	if cmd == nil {
 		t.Fatal("a stale working flag must not hold the message")
 	}
@@ -859,7 +859,7 @@ func TestRoomsModel_LiveTurnSetStillHoldsMessages(t *testing.T) {
 	m.working = true
 	m.lastProgress = time.Now()
 
-	next, cmd := m.post("poczekaj")
+	next, cmd := m.post("hold on")
 	if cmd != nil {
 		t.Fatal("a live turn set must hold the message")
 	}
@@ -875,7 +875,7 @@ func TestRoomsModel_PinnedTaskReleasesTheHold(t *testing.T) {
 	m.working = true
 	m.lastProgress = time.Now().Add(-2 * staleWorkingAfter)
 
-	next, cmd := m.post("nie czekaj wiecznie")
+	next, cmd := m.post("do not wait forever")
 	if cmd == nil {
 		t.Fatal("a pinned task must not hold the message forever")
 	}
@@ -897,7 +897,7 @@ func TestRoomsModel_OnlyASeqAdvanceCountsAsProgress(t *testing.T) {
 
 	m, _ = m.Update(roomsLogMsg{page: rooms.LogPage{
 		Events: []rooms.Event{{Kind: "message.member", Actor: rooms.Actor{DisplayName: "Matt"},
-			Payload: map[string]any{"text": "stare"}}},
+			Payload: map[string]any{"text": "old"}}},
 		LatestSeq: 10,
 	}})
 	if !m.lastProgress.IsZero() {
@@ -915,7 +915,7 @@ func TestRoomsModel_OnlyASeqAdvanceCountsAsProgress(t *testing.T) {
 func TestRoomsModel_QueueStatusCountsDown(t *testing.T) {
 	m := transcriptWith(3) // ends on message.member: a set in flight
 	m.working = true
-	m.queue = []string{"trzymana"}
+	m.queue = []string{"held"}
 	m.lastProgress = time.Now().Add(-30 * time.Second)
 
 	next, _ := m.Update(roomsStateMsg{working: true})
@@ -934,7 +934,7 @@ func TestRoomsModel_QueueStatusCountsDown(t *testing.T) {
 func TestRoomsModel_QueueStatusClearsWhenIdle(t *testing.T) {
 	m := transcriptWith(3)
 	m.working = true
-	m.queue = []string{"trzymana"}
+	m.queue = []string{"held"}
 	m.lastProgress = time.Now()
 
 	next, _ := m.Update(roomsStateMsg{working: false})
@@ -950,11 +950,11 @@ func TestRoomsModel_QueueStatusClearsWhenIdle(t *testing.T) {
 func TestRoomsModel_UnansweredUserMessageHoldsMessages(t *testing.T) {
 	m := transcriptWith(2)
 	m.page.Events = append(m.page.Events, rooms.Event{Kind: "message.user",
-		Actor: rooms.Actor{DisplayName: "you"}, Payload: map[string]any{"text": "czekam"}})
+		Actor: rooms.Actor{DisplayName: "you"}, Payload: map[string]any{"text": "waiting"}})
 	m.working = true
 	m.lastProgress = time.Now()
 
-	if _, cmd := m.post("jeszcze raz"); cmd != nil {
+	if _, cmd := m.post("once more"); cmd != nil {
 		t.Fatal("an unanswered user message means the roster is working on it")
 	}
 }
@@ -963,11 +963,11 @@ func TestRoomsModel_UnansweredUserMessageHoldsMessages(t *testing.T) {
 // users reach for first (ctrl+u, ctrl+w) did nothing.
 func TestRoomsModel_ComposerControlKeys(t *testing.T) {
 	m := transcriptWith(2)
-	m.composer = "pierwsze drugie trzecie"
+	m.composer = "first second third"
 
 	m, _ = m.handleKey(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
-	if m.composer != "pierwsze drugie " {
-		t.Fatalf("ctrl+w -> %q, want %q", m.composer, "pierwsze drugie ")
+	if m.composer != "first second " {
+		t.Fatalf("ctrl+w -> %q, want %q", m.composer, "first second ")
 	}
 
 	m, _ = m.handleKey(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
@@ -978,10 +978,10 @@ func TestRoomsModel_ComposerControlKeys(t *testing.T) {
 
 func TestDeleteLastWord(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"pierwsze drugie", "pierwsze "},
-		{"jedno", ""},
-		{"z  podwojna  spacja", "z  podwojna  "},
-		{"ogon   ", ""},
+		{"first second", "first "},
+		{"single", ""},
+		{"a  double  space", "a  double  "},
+		{"tail   ", ""},
 		{"", ""},
 		{"   ", ""},
 	}
@@ -1037,9 +1037,9 @@ func TestFormatRoomsEvent_Shapes(t *testing.T) {
 		ev   rooms.Event
 		want string
 	}{
-		{rooms.Event{Kind: "message.user", Payload: map[string]any{"text": "hej"}}, "you →"},
+		{rooms.Event{Kind: "message.user", Payload: map[string]any{"text": "hey"}}, "you →"},
 		{rooms.Event{Kind: "message.member", Actor: rooms.Actor{DisplayName: "Matt"},
-			Payload: map[string]any{"text": "odpowiedz"}}, "@Matt:"},
+			Payload: map[string]any{"text": "answer"}}, "@Matt:"},
 		{rooms.Event{Kind: "turn.settled", Actor: rooms.Actor{DisplayName: "Matt"},
 			Payload: map[string]any{"passed": true}}, "passed"},
 		{rooms.Event{Kind: "turn.failed", Actor: rooms.Actor{DisplayName: "Matt"},
@@ -1106,7 +1106,7 @@ func TestRoomsModel_InviteFitsAt24And25Rows(t *testing.T) {
 func TestRoomsModel_TranscriptWrapsBodyUnderADimGutter(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	m.setSize(80, 24)
 	m.page.Events = []rooms.Event{{
 		Kind:      "message.member",
@@ -1136,7 +1136,7 @@ func TestRoomsModel_TranscriptWrapsBodyUnderADimGutter(t *testing.T) {
 func TestRoomsModel_HelpIsCappedAndEscClosesIt(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	m.setSize(80, 24)
 	m.page.Events = []rooms.Event{{Kind: "message.user", CreatedAt: 1762245000, Payload: map[string]any{"text": "hi"}}}
 
@@ -1174,7 +1174,7 @@ func TestRoomsModel_HelpIsCappedAndEscClosesIt(t *testing.T) {
 func TestRoomsModel_SettledRoomDoesNotClaimToBeAnswering(t *testing.T) {
 	m := browseModel()
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab-kowal"
+	m.openRoomID = "squad-kowal"
 	m.setSize(80, 24)
 	stamp := time.Date(2026, 11, 4, 9, 30, 0, 0, time.UTC)
 	m.page.Events = []rooms.Event{{Kind: "message.user", CreatedAt: float64(stamp.Unix())}}
@@ -1204,7 +1204,7 @@ func TestRoomsModel_SettledRoomDoesNotClaimToBeAnswering(t *testing.T) {
 func TestRoomsModel_MemberEvidenceRowIsRenderedAndCounted(t *testing.T) {
 	ev := rooms.Event{EventID: "ev-1", Kind: "message.member",
 		Actor:   rooms.Actor{DisplayName: "Matt"},
-		Payload: map[string]any{"text": "gotowe"}}
+		Payload: map[string]any{"text": "done"}}
 	m := transcriptWith(0)
 	m.page.Events = []rooms.Event{ev}
 
@@ -1213,7 +1213,7 @@ func TestRoomsModel_MemberEvidenceRowIsRenderedAndCounted(t *testing.T) {
 	// An opinion gets no row at all: a discussion round is mostly opinions,
 	// and a cross under every one of them is noise.
 	m.evidence = map[string]rooms.ReplyEvidence{
-		roomEventKey(ev): {Status: rooms.EvidenceNone, Detail: "brak potwierdzenia zapisu"},
+		roomEventKey(ev): {Status: rooms.EvidenceNone, Detail: "no write confirmation"},
 	}
 	none := ansi.Strip(strings.Join(m.transcriptLines(), "\n"))
 	if len(m.transcriptLines()) != without {
@@ -1227,9 +1227,9 @@ func TestRoomsModel_MemberEvidenceRowIsRenderedAndCounted(t *testing.T) {
 
 	// A claim without a receipt gets the warning row, not a cross.
 	m.evidence[roomEventKey(ev)] = rooms.ReplyEvidence{
-		Status: rooms.EvidenceClaimed, Detail: "deklaracja zapisu bez potwierdzenia — brak HANDOFF"}
+		Status: rooms.EvidenceClaimed, Detail: "write declared without confirmation — no HANDOFF"}
 	claimed := ansi.Strip(strings.Join(m.transcriptLines(), "\n"))
-	if !strings.Contains(claimed, "⚠ deklaracja zapisu bez potwierdzenia") {
+	if !strings.Contains(claimed, "⚠ write declared without confirmation") {
 		t.Fatalf("claimed evidence did not render a ⚠ row:\n%s", claimed)
 	}
 	if strings.Contains(claimed, "✗") || strings.Contains(claimed, "✓") {
@@ -1237,9 +1237,9 @@ func TestRoomsModel_MemberEvidenceRowIsRenderedAndCounted(t *testing.T) {
 	}
 
 	m.evidence[roomEventKey(ev)] = rooms.ReplyEvidence{
-		Status: rooms.EvidenceVerified, Detail: "zapis potwierdzony: out.md (5 B)"}
+		Status: rooms.EvidenceVerified, Detail: "write confirmed: out.md (5 B)"}
 	verified := ansi.Strip(strings.Join(m.transcriptLines(), "\n"))
-	if !strings.Contains(verified, "✓ zapis potwierdzony: out.md (5 B)") {
+	if !strings.Contains(verified, "✓ write confirmed: out.md (5 B)") {
 		t.Fatalf("verified evidence did not render a ✓ row:\n%s", verified)
 	}
 	if strings.Contains(verified, "✗") || strings.Contains(verified, "⚠") {
@@ -1259,7 +1259,7 @@ func TestRoomsTranscript_PulseRefusedWhileTheRoomWorks(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("p in a working room must not dispatch a send")
 	}
-	if !strings.Contains(next.notice, "pokoj pracuje — puls po settle") {
+	if !strings.Contains(next.notice, "room is working — pulse after it settles") {
 		t.Errorf("notice = %q, want the settle hint", next.notice)
 	}
 }
@@ -1268,9 +1268,9 @@ func TestRoomsTranscript_PulseRefusedWhileTheRoomWorks(t *testing.T) {
 // instruction at 50 and a member's reply at 53.
 func answeredRoom() []rooms.Event {
 	return []rooms.Event{
-		{Seq: 50, Kind: "message.user", Payload: map[string]any{"text": "zrób X"}},
+		{Seq: 50, Kind: "message.user", Payload: map[string]any{"text": "do X"}},
 		{Seq: 53, Kind: "message.member", Actor: rooms.Actor{DisplayName: "Matt"},
-			Payload: map[string]any{"text": "biorę X"}},
+			Payload: map[string]any{"text": "I'll take X"}},
 	}
 }
 
@@ -1279,24 +1279,24 @@ func answeredRoom() []rooms.Event {
 func TestPulseRefusedUntilTheRoomAnswers(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = []rooms.Event{{Seq: 50, Kind: "message.user",
-		Payload: map[string]any{"text": "zrób X"}}}
+		Payload: map[string]any{"text": "do X"}}}
 
 	if m.pulseReady() {
 		t.Fatal("pulseReady is true before the room answered the instruction")
 	}
-	if reason := m.pulseRefusal(); !strings.Contains(reason, "nie odpowiedział jeszcze") {
+	if reason := m.pulseRefusal(); !strings.Contains(reason, "has not answered") {
 		t.Errorf("refusal = %q, want the unanswered-instruction reason", reason)
 	}
 	next, cmd := m.handleTranscriptKey(tea.KeyPressMsg{}, "p")
 	if cmd != nil {
 		t.Fatal("p must not send while the instruction is unanswered")
 	}
-	if !strings.Contains(next.notice, "nie odpowiedział jeszcze") {
+	if !strings.Contains(next.notice, "has not answered") {
 		t.Errorf("notice = %q, want the unanswered-instruction reason", next.notice)
 	}
 
 	m.page.Events = append(m.page.Events, rooms.Event{Seq: 53, Kind: "message.member",
-		Actor: rooms.Actor{DisplayName: "Matt"}, Payload: map[string]any{"text": "biorę X"}})
+		Actor: rooms.Actor{DisplayName: "Matt"}, Payload: map[string]any{"text": "I'll take X"}})
 	if !m.pulseReady() {
 		t.Fatalf("pulseReady is false after the room answered: %q", m.pulseRefusal())
 	}
@@ -1308,8 +1308,8 @@ func TestRoomsTranscript_PulseSendsTheModeratorMessage(t *testing.T) {
 	s := tg.New(t, tg.DefaultOptions())
 	m := w1GatewayModel(t, s)
 	m.sub = roomsTranscript
-	m.openRoomID = "sztab"
-	room := liveRoom("sztab", "Sztab", "matt", "kowal")
+	m.openRoomID = "squad"
+	room := liveRoom("squad", "Squad", "matt", "kowal")
 	m.openRoom = &room
 	m.page.Events = answeredRoom()
 
@@ -1317,7 +1317,7 @@ func TestRoomsTranscript_PulseSendsTheModeratorMessage(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("p in an idle room should dispatch a send")
 	}
-	if next.notice != "puls wyslany" {
+	if next.notice != "pulse sent" {
 		t.Errorf("notice = %q, want the pulse confirmation", next.notice)
 	}
 
@@ -1328,7 +1328,7 @@ func TestRoomsTranscript_PulseSendsTheModeratorMessage(t *testing.T) {
 	if res.err != nil {
 		t.Fatalf("pulse send: %v", res.err)
 	}
-	if !strings.HasPrefix(res.text, "[Puls pokoju]") {
+	if !strings.HasPrefix(res.text, rooms.PulseMarker) {
 		t.Fatalf("pulse text = %q, want it to start with the pulse marker", res.text)
 	}
 
@@ -1342,19 +1342,19 @@ func TestRoomsTranscript_PulseSendsTheModeratorMessage(t *testing.T) {
 func TestRoomsTranscript_HintShowsPulseOnlyWhenIdle(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = answeredRoom()
-	if !strings.Contains(m.hint(), "p puls") {
+	if !strings.Contains(m.hint(), "p pulse") {
 		t.Fatalf("idle hint does not offer the pulse: %q", m.hint())
 	}
 
 	working := m
 	working.working = true
-	if strings.Contains(working.hint(), "p puls") {
+	if strings.Contains(working.hint(), "p pulse") {
 		t.Errorf("working room advertises the pulse: %q", working.hint())
 	}
 
 	drafted := m
-	drafted.composer = "co dalej?"
-	if strings.Contains(drafted.hint(), "p puls") {
+	drafted.composer = "co next?"
+	if strings.Contains(drafted.hint(), "p pulse") {
 		t.Errorf("a draft advertises the pulse: %q", drafted.hint())
 	}
 }

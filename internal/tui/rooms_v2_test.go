@@ -25,8 +25,8 @@ func v2Model(t *testing.T) roomsModel {
 	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	m.sub = roomsTranscript
 	m.width, m.height = 100, 30
-	m.openRoomID = "sztab"
-	room := liveRoom("sztab", "Sztab", "matt", "kowal")
+	m.openRoomID = "squad"
+	room := liveRoom("squad", "Squad", "matt", "kowal")
 	m.openRoom = &room
 	m.loaded = true
 	return m
@@ -70,7 +70,7 @@ func v2Event(seq int, kind, profile, text string) rooms.Event {
 		payload["text"] = text
 	}
 	return rooms.Event{
-		RoomID: "sztab", Seq: seq, EventID: "e" + string(rune('0'+seq)), Kind: kind,
+		RoomID: "squad", Seq: seq, EventID: "e" + string(rune('0'+seq)), Kind: kind,
 		Actor:     rooms.Actor{Kind: "member", ID: "m1", Profile: profile, DisplayName: profile},
 		Payload:   payload,
 		CreatedAt: float64(1700000000 + seq),
@@ -81,11 +81,11 @@ func v2Event(seq int, kind, profile, text string) rooms.Event {
 
 func TestRoomsV2_RoundRobinRoutesAndAdvancesTheCursor(t *testing.T) {
 	m := v2Model(t)
-	m.prefs.Set("sztab", rooms.RoomPrefs{Mode: string(rooms.RouteRoundRobin)})
+	m.prefs.Set("squad", rooms.RoomPrefs{Mode: string(rooms.RouteRoundRobin)})
 
-	routed, _, cmd := m.routeOutgoing("dalej")
-	if routed != "@matt dalej" {
-		t.Fatalf("first routed text = %q, want @matt dalej", routed)
+	routed, _, cmd := m.routeOutgoing("next")
+	if routed != "@matt next" {
+		t.Fatalf("first routed text = %q, want @matt next", routed)
 	}
 	if cmd == nil {
 		t.Error("advancing the round-robin cursor must be persisted, got no cmd")
@@ -95,15 +95,15 @@ func TestRoomsV2_RoundRobinRoutesAndAdvancesTheCursor(t *testing.T) {
 	}
 	m = feedCmd(t, m, cmd)
 
-	routed, _, _ = m.routeOutgoing("dalej")
-	if routed != "@kowal dalej" {
-		t.Fatalf("second routed text = %q, want @kowal dalej", routed)
+	routed, _, _ = m.routeOutgoing("next")
+	if routed != "@kowal next" {
+		t.Fatalf("second routed text = %q, want @kowal next", routed)
 	}
 }
 
 func TestRoomsV2_ModeratorModeAndExplicitMentions(t *testing.T) {
 	m := v2Model(t)
-	m.prefs.Set("sztab", rooms.RoomPrefs{Mode: string(rooms.RouteModerator), Moderator: "kowal"})
+	m.prefs.Set("squad", rooms.RoomPrefs{Mode: string(rooms.RouteModerator), Moderator: "kowal"})
 
 	routed, _, _ := m.routeOutgoing("status?")
 	if routed != "@kowal status?" {
@@ -111,8 +111,8 @@ func TestRoomsV2_ModeratorModeAndExplicitMentions(t *testing.T) {
 	}
 
 	// An explicit mention is the user overriding the mode, and must survive.
-	routed, _, _ = m.routeOutgoing("@matt tylko ty")
-	if routed != "@matt tylko ty" {
+	routed, _, _ = m.routeOutgoing("@matt only you")
+	if routed != "@matt only you" {
 		t.Fatalf("explicit mention = %q, want it sent as written", routed)
 	}
 }
@@ -139,7 +139,7 @@ func TestRoomsV2_ModeCommandSetsReportsAndRefuses(t *testing.T) {
 		t.Errorf("bare /mode notice = %q, want the modes listed", bare.notice)
 	}
 
-	bad, _, _ := m.handleRoomUXCommand("/mode dyktator")
+	bad, _, _ := m.handleRoomUXCommand("/mode dictator")
 	if bad.err == nil {
 		t.Error("/mode with an unknown mode should be refused, not silently accepted")
 	}
@@ -152,12 +152,12 @@ func TestRoomsV2_ModeCommandSetsReportsAndRefuses(t *testing.T) {
 
 func TestRoomsV2_TranscriptHeaderNamesTheRouting(t *testing.T) {
 	m := v2Model(t)
-	m.prefs.Set("sztab", rooms.RoomPrefs{Mode: string(rooms.RouteModerator), Moderator: "kowal"})
+	m.prefs.Set("squad", rooms.RoomPrefs{Mode: string(rooms.RouteModerator), Moderator: "kowal"})
 	out := ansi.Strip(m.View())
 	if !strings.Contains(out, "un-mentioned messages go to @kowal") {
 		t.Errorf("transcript header should name the moderator:\n%s", out)
 	}
-	m.prefs.Set("sztab", rooms.RoomPrefs{Mode: string(rooms.RouteRoundRobin)})
+	m.prefs.Set("squad", rooms.RoomPrefs{Mode: string(rooms.RouteRoundRobin)})
 	if out := ansi.Strip(m.View()); !strings.Contains(out, "round-robin") {
 		t.Errorf("transcript header should name the round-robin:\n%s", out)
 	}
@@ -168,16 +168,16 @@ func TestRoomsV2_TranscriptHeaderNamesTheRouting(t *testing.T) {
 func TestRoomsV2_StreamingRowsShowPartialTextAndAnimate(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = []rooms.Event{
-		v2Event(1, "message.user", "", "co robimy?"),
+		v2Event(1, "message.user", "", "what are we doing?"),
 		v2Event(2, "turn.started", "matt", ""),
-		v2Event(3, "message.member.delta", "matt", "Pracuje nad"),
+		v2Event(3, "message.member.delta", "matt", "Working on"),
 	}
 	rows := m.streamRows()
 	if len(rows) != 1 {
 		t.Fatalf("streamRows = %d rows, want 1: %v", len(rows), rows)
 	}
 	plain := ansi.Strip(rows[0])
-	if !strings.Contains(plain, "@matt") || !strings.Contains(plain, "Pracuje nad") {
+	if !strings.Contains(plain, "@matt") || !strings.Contains(plain, "Working on") {
 		t.Errorf("streaming row = %q, want the member and the partial text", plain)
 	}
 	if !strings.ContainsAny(plain, strings.Join(spinnerFrames, "")) {
@@ -227,10 +227,10 @@ func TestRoomsV2_ViewShowsTheStreamingReplyInline(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = []rooms.Event{
 		v2Event(1, "turn.started", "matt", ""),
-		v2Event(2, "message.member.delta", "matt", "Kompiluje testy"),
+		v2Event(2, "message.member.delta", "matt", "Compiling tests"),
 	}
 	out := ansi.Strip(m.View())
-	if !strings.Contains(out, "Kompiluje testy") {
+	if !strings.Contains(out, "Compiling tests") {
 		t.Errorf("view should render the in-flight text:\n%s", out)
 	}
 }
@@ -310,20 +310,20 @@ func TestRoomsV2_ReconnectWithoutAConnectionFailsLoudly(t *testing.T) {
 func TestRoomsV2_FindListsHitsAndHighlightsThem(t *testing.T) {
 	m := v2Model(t)
 	m.page.Events = []rooms.Event{
-		v2Event(1, "message.user", "", "gdzie jest raport?"),
-		v2Event(2, "message.member", "matt", "raport lezy w artifacts"),
+		v2Event(1, "message.user", "", "where is the report?"),
+		v2Event(2, "message.member", "matt", "the report is in artifacts"),
 	}
-	mm, _, ok := m.handleRoomUXCommand("/find raport")
+	mm, _, ok := m.handleRoomUXCommand("/find report")
 	if !ok {
 		t.Fatal("/find not handled")
 	}
-	if mm.findQuery != "raport" {
-		t.Fatalf("findQuery = %q, want raport", mm.findQuery)
+	if mm.findQuery != "report" {
+		t.Fatalf("findQuery = %q, want report", mm.findQuery)
 	}
 	if !strings.Contains(mm.notice, "2 match") {
 		t.Errorf("notice = %q, want both hits counted", mm.notice)
 	}
-	if !strings.Contains(ansi.Strip(mm.View()), "raport") {
+	if !strings.Contains(ansi.Strip(mm.View()), "report") {
 		t.Error("the view should still show the matching lines")
 	}
 
@@ -332,7 +332,7 @@ func TestRoomsV2_FindListsHitsAndHighlightsThem(t *testing.T) {
 		t.Errorf("/find with no phrase should clear the search, got %q / %q", cleared.findQuery, cleared.notice)
 	}
 
-	none, _, _ := m.handleRoomUXCommand("/find nie-ma-takiego")
+	none, _, _ := m.handleRoomUXCommand("/find no-such-member")
 	if !strings.Contains(none.notice, "no matches") {
 		t.Errorf("notice = %q, want an explicit no-match line", none.notice)
 	}
@@ -340,7 +340,7 @@ func TestRoomsV2_FindListsHitsAndHighlightsThem(t *testing.T) {
 
 func TestRoomsV2_CostNoticeReportsPerMemberUsage(t *testing.T) {
 	m := v2Model(t)
-	last := v2Event(2, "message.member", "matt", "gotowe")
+	last := v2Event(2, "message.member", "matt", "done")
 	last.Payload["usage"] = map[string]any{
 		"input_tokens": 1200, "output_tokens": 300, "total_tokens": 1500, "cost_usd": 0.0123,
 	}
@@ -375,7 +375,7 @@ func TestRoomsV2_HeaderColourIsValidatedAndPersisted(t *testing.T) {
 		t.Error("the member style should carry the configured colour")
 	}
 
-	bad, _, _ := m.handleRoomUXCommand("/header @matt nie-kolor")
+	bad, _, _ := m.handleRoomUXCommand("/header @matt not-a-colour")
 	if bad.err == nil {
 		t.Error("an invalid colour must be refused")
 	}
@@ -401,15 +401,15 @@ func TestRoomsV2_CompactionHidesOlderMessagesAndKeepsTheTail(t *testing.T) {
 	var events []rooms.Event
 	for i := 1; i <= 12; i++ {
 		if i%2 == 1 {
-			events = append(events, v2Event(i, "message.user", "", "pytanie "+itoaTUI(i)))
+			events = append(events, v2Event(i, "message.user", "", "question "+itoaTUI(i)))
 			continue
 		}
-		events = append(events, v2Event(i, "message.member", "matt", "odpowiedz "+itoaTUI(i)))
+		events = append(events, v2Event(i, "message.member", "matt", "answer "+itoaTUI(i)))
 	}
 	m.page.Events = events
 
 	m.pendingCompact = &pendingCompact{throughSeq: 8, promptSeq: 40, keepLast: 3}
-	brief := v2Event(41, "message.member", "matt", "BRIEF: ustalilismy plan")
+	brief := v2Event(41, "message.member", "matt", "BRIEF: we agreed the plan")
 	m.page.Events = append(m.page.Events, brief)
 	if cmd := m.applyBrief(); cmd == nil {
 		t.Fatal("the roster's brief should be stored as the compaction")
@@ -418,7 +418,7 @@ func TestRoomsV2_CompactionHidesOlderMessagesAndKeepsTheTail(t *testing.T) {
 		t.Error("the pending request should be cleared once the brief lands")
 	}
 	c := m.roomPrefs().Compaction
-	if c == nil || c.Summary != "BRIEF: ustalilismy plan" || c.Source != "roster" {
+	if c == nil || c.Summary != "BRIEF: we agreed the plan" || c.Source != "roster" {
 		t.Fatalf("compaction = %+v, want the roster's brief recorded", c)
 	}
 
@@ -433,10 +433,10 @@ func TestRoomsV2_CompactionHidesOlderMessagesAndKeepsTheTail(t *testing.T) {
 	}
 
 	out := ansi.Strip(strings.Join(m.transcriptLines(), "\n"))
-	if !strings.Contains(out, "BRIEF: ustalilismy plan") {
+	if !strings.Contains(out, "BRIEF: we agreed the plan") {
 		t.Errorf("the brief should head the transcript:\n%s", out)
 	}
-	if !strings.Contains(out, "odpowiedz 12") || !strings.Contains(out, "odpowiedz 10") {
+	if !strings.Contains(out, "answer 12") || !strings.Contains(out, "answer 10") {
 		t.Errorf("the kept tail is missing:\n%s", out)
 	}
 	if !strings.Contains(ansi.Strip(m.View()), "brief covers seq 1-8") {
@@ -448,7 +448,7 @@ func TestRoomsV2_CompactLocalWorksWithoutTheRoster(t *testing.T) {
 	m := v2Model(t)
 	var events []rooms.Event
 	for i := 1; i <= 10; i++ {
-		events = append(events, v2Event(i, "message.member", "matt", "linia "+itoaTUI(i)))
+		events = append(events, v2Event(i, "message.member", "matt", "line "+itoaTUI(i)))
 	}
 	m.page.Events = events
 
@@ -473,7 +473,7 @@ func TestRoomsV2_CompactLocalWorksWithoutTheRoster(t *testing.T) {
 		t.Fatalf("visible = %+v, want only the last two messages", visible)
 	}
 	rendered := ansi.Strip(strings.Join(mm.transcriptLines(), "\n"))
-	if !strings.Contains(rendered, "linia 9") || !strings.Contains(rendered, "linia 10") {
+	if !strings.Contains(rendered, "line 9") || !strings.Contains(rendered, "line 10") {
 		t.Errorf("the kept tail is missing:\n%s", rendered)
 	}
 }

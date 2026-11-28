@@ -22,7 +22,7 @@ func ruleEv(seq int, kind, profile, text string, round int) rooms.Event {
 		payload["round_index"] = float64(round)
 	}
 	return rooms.Event{
-		RoomID: "sztab", Seq: seq, EventID: fmt.Sprintf("e%d", seq), Kind: kind,
+		RoomID: "squad", Seq: seq, EventID: fmt.Sprintf("e%d", seq), Kind: kind,
 		Actor:     rooms.Actor{Kind: "member", ID: "m1", Profile: profile, DisplayName: profile},
 		Payload:   payload,
 		CreatedAt: float64(1700000000 + seq),
@@ -36,7 +36,7 @@ func ruleEv(seq int, kind, profile, text string, round int) rooms.Event {
 func TestRoomsRules_OverlayShowsConstitutionAndBudgets(t *testing.T) {
 	m := v2Model(t)
 	m.setSize(80, 24)
-	m.page.Events = []rooms.Event{ruleEv(1, "message.user", "", "co robimy?", -1)}
+	m.page.Events = []rooms.Event{ruleEv(1, "message.user", "", "what are we doing?", -1)}
 
 	mm, _ := m.handleTranscriptCommand("/rules")
 	out := ansi.Strip(mm.View())
@@ -86,7 +86,7 @@ func TestRoomsRules_OverlayShowsConstitutionAndBudgets(t *testing.T) {
 func TestRoomsRules_TallerPaneShowsAllFourRules(t *testing.T) {
 	m := v2Model(t)
 	m.setSize(90, 46)
-	m.page.Events = []rooms.Event{ruleEv(1, "message.user", "", "hej", -1)}
+	m.page.Events = []rooms.Event{ruleEv(1, "message.user", "", "hey", -1)}
 
 	mm, _ := m.handleTranscriptCommand("/rules")
 	out := ansi.Strip(mm.View())
@@ -121,11 +121,11 @@ func headerBudgetEvents() []rooms.Event {
 	evs := []rooms.Event{ruleEv(1, "message.user", "", "start", -1)}
 	seq := 2
 	for i := 0; i < 4; i++ {
-		evs = append(evs, ruleEv(seq, "message.member", "matt", "pierwsza runda", 0))
+		evs = append(evs, ruleEv(seq, "message.member", "matt", "first round", 0))
 		seq++
 	}
 	for i := 0; i < 3; i++ {
-		evs = append(evs, ruleEv(seq, "message.member", "kowal", "druga runda", 1))
+		evs = append(evs, ruleEv(seq, "message.member", "kowal", "second round", 1))
 		seq++
 	}
 	return evs
@@ -186,7 +186,7 @@ func TestRoomsHeader_ShowsTheEndReasonInWords(t *testing.T) {
 			events: func() []rooms.Event {
 				evs := []rooms.Event{ruleEv(1, "message.user", "", "start", -1)}
 				for i := 0; i < rooms.MaxDiscussionMessages; i++ {
-					evs = append(evs, ruleEv(i+2, "message.member", "matt", "punkt", 0))
+					evs = append(evs, ruleEv(i+2, "message.member", "matt", "point", 0))
 				}
 				return evs
 			}(),
@@ -211,8 +211,8 @@ func TestRoomsHeader_ClearsWhenANewDiscussionOpens(t *testing.T) {
 	m := v2Model(t)
 	m.setSize(80, 24)
 	m.page.Events = append(headerBudgetEvents(),
-		ruleEv(20, "message.user", "", "nowe pytanie", -1),
-		ruleEv(21, "message.member", "matt", "odpowiadam", 0),
+		ruleEv(20, "message.user", "", "new question", -1),
+		ruleEv(21, "message.member", "matt", "answering", 0),
 	)
 	out := ansi.Strip(m.View())
 	if !strings.Contains(out, "1/3 · 1/10") {
@@ -230,8 +230,8 @@ func TestRoomsTranscript_AnnotatesTheCitingMessage(t *testing.T) {
 	m.setSize(100, 30)
 	m.page.Events = []rooms.Event{
 		ruleEv(1, "message.user", "", "start", -1),
-		ruleEv(2, "message.member", "matt", "@kowal sprawdz to", 0),
-		ruleEv(3, "message.member", "kowal", "sprawdzone", 1),
+		ruleEv(2, "message.member", "matt", "@kowal check this", 0),
+		ruleEv(3, "message.member", "kowal", "checked", 1),
 	}
 	out := ansi.Strip(m.View())
 	if !strings.Contains(out, "@matt pulled @kowal into the next round") {
@@ -246,7 +246,7 @@ func TestRoomsTranscript_NoAnnotationWhenTheMentionPullsNobody(t *testing.T) {
 	m.setSize(100, 30)
 	m.page.Events = []rooms.Event{
 		ruleEv(1, "message.user", "", "start", -1),
-		ruleEv(2, "message.member", "matt", "@ghost i @matt hej", 0),
+		ruleEv(2, "message.member", "matt", "@ghost i @matt hey", 0),
 	}
 	if out := ansi.Strip(m.View()); strings.Contains(out, "pulled") {
 		t.Fatalf("transcript claims a pull the gateway will not make:\n%s", out)
@@ -295,7 +295,7 @@ func TestRoomsHeader_ModeLineDescribesTheEffect(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := v2Model(t)
 			m.setSize(100, 30)
-			m.prefs.Set("sztab", tc.prefs)
+			m.prefs.Set("squad", tc.prefs)
 			out := ansi.Strip(m.View())
 			for _, want := range tc.wants {
 				if !strings.Contains(out, want) {

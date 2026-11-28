@@ -94,7 +94,7 @@ func (g *fakeRoomGateway) handle(method string, params json.RawMessage) any {
 	defer g.mu.Unlock()
 
 	room := map[string]any{
-		"room_id": "sztab", "name": "Sztab", "revision": 2,
+		"room_id": "squad", "name": "Squad", "revision": 2,
 		"authority_gateway_id": "fake", "authority_epoch": 1,
 		"created_at": 1.0, "updated_at": 2.0,
 		"members": []map[string]any{
@@ -148,7 +148,7 @@ func (g *fakeRoomGateway) handle(method string, params json.RawMessage) any {
 		// which is what lets the streaming and empty-reply paths be observed
 		// mid-flight.
 		g.appendLocked("turn.started", "matt", "")
-		g.appendLocked("message.member.delta", "matt", "Pracuje nad tym")
+		g.appendLocked("message.member.delta", "matt", "Working on it")
 		g.working = true
 		return map[string]any{"event": ev, "accepted": true, "driver_started": true}
 	}
@@ -169,7 +169,7 @@ func (g *fakeRoomGateway) appendLocked(kind, profile, text string) rooms.Event {
 		actor["kind"] = "user"
 	}
 	ev := rooms.Event{
-		RoomID: "sztab", Seq: g.latest, EventID: fmt.Sprintf("e%d", g.latest), Kind: kind,
+		RoomID: "squad", Seq: g.latest, EventID: fmt.Sprintf("e%d", g.latest), Kind: kind,
 		Payload: payload, CreatedAt: float64(1700000000 + g.latest),
 	}
 	// Round-trip the actor through JSON so the test scripts events in exactly
@@ -273,9 +273,8 @@ func (e *liveEvidence) write(t *testing.T) string {
 
 func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	home := testutil.SetHome(t)
-	// Keep the first message free of project context, so the routed text can
-	// be asserted exactly as it reaches the wire.
-	t.Setenv("ORCA_WORKTREE_ID", "")
+	// The first message carries the project context ahead of the routed
+	// text, so the text is asserted as a suffix of what reaches the wire.
 
 	g := newFakeRoomGateway(t)
 	ev := &liveEvidence{}
@@ -294,26 +293,26 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	conn := &config.Connection{ID: "conn-1", Name: "fake", URL: g.url(), Type: config.ConnTypeHermes}
 	m := newRoomsModel(testRoomsOpener(conn), conn, true)
 	m.sub, m.width, m.height = roomsTranscript, 100, 32
-	m.openRoomID = "sztab"
-	room := liveRoom("sztab", "Sztab", "matt", "kowal")
+	m.openRoomID = "squad"
+	room := liveRoom("squad", "Squad", "matt", "kowal")
 	m.openRoom = &room
 
 	// 1. The socket works and the (empty) transcript loads.
-	m = feedCmd(t, m, m.loadLog("sztab", 0))
+	m = feedCmd(t, m, m.loadLog("squad", 0))
 	if m.err != nil {
 		t.Fatalf("initial log over a real socket failed: %v", m.err)
 	}
 	ev.add(t, "1. connect + groups.log", fmt.Sprintf("dialed %d time(s), events=%d", dials, len(m.page.Events)), m.View())
 
 	// 2. Round-robin routing reaches the gateway as a real mention.
-	m.prefs.Set("sztab", rooms.RoomPrefs{Mode: string(rooms.RouteRoundRobin)})
-	m, cmd := m.post("co robimy?")
+	m.prefs.Set("squad", rooms.RoomPrefs{Mode: string(rooms.RouteRoundRobin)})
+	m, cmd := m.post("what are we doing?")
 	m = feedCmd(t, m, cmd)
 	sent := g.sent()
-	if len(sent) != 1 || !strings.HasSuffix(sent[0], "@matt co robimy?") {
-		t.Fatalf("gateway received %q, want the round-robin mention @matt co robimy?", sent)
+	if len(sent) != 1 || !strings.HasSuffix(sent[0], "@matt what are we doing?") {
+		t.Fatalf("gateway received %q, want the round-robin mention @matt what are we doing?", sent)
 	}
-	if !strings.Contains(sent[0], "kontrakt handoff pokoju") || !strings.Contains(sent[0], ".rooms") {
+	if !strings.Contains(sent[0], "room hand-off contract") || !strings.Contains(sent[0], ".rooms") {
 		t.Fatalf("first message carries no room directory / handoff contract: %q", sent[0])
 	}
 	if got := m.roomPrefs().RoundRobinIndex; got != 1 {
@@ -322,9 +321,9 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	ev.add(t, "2. routing (round-robin)", "groups.send payload text = "+sent[0], m.View())
 
 	// 3. The in-flight reply is streamed: partial text plus a braille spinner.
-	m = feedCmd(t, m, m.loadLog("sztab", m.since))
+	m = feedCmd(t, m, m.loadLog("squad", m.since))
 	streams := m.activeStreams()
-	if len(streams) != 1 || streams[0].Member != "matt" || streams[0].Text != "Pracuje nad tym" {
+	if len(streams) != 1 || streams[0].Member != "matt" || streams[0].Text != "Working on it" {
 		t.Fatalf("active streams = %+v, want matt mid-answer with the partial text", streams)
 	}
 	frame1 := ansi.Strip(m.streamRows()[0])
@@ -333,7 +332,7 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	if frame1 == frame2 {
 		t.Fatalf("the braille spinner did not advance: %q", frame1)
 	}
-	if !strings.Contains(ansi.Strip(m.View()), "Pracuje nad tym") {
+	if !strings.Contains(ansi.Strip(m.View()), "Working on it") {
 		t.Fatal("the partial reply is not rendered in the view")
 	}
 	ev.add(t, "3. streaming deltas", "row1="+strings.Fields(frame1)[0]+" row2="+strings.Fields(frame2)[0]+" (glyph advances)", m.View())
@@ -341,7 +340,7 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	// 4. A member that answers nothing leaves no placeholder behind.
 	g.push("turn.started", "kowal", "")
 	g.push("turn.settled", "kowal", "")
-	m = feedCmd(t, m, m.loadLog("sztab", m.since))
+	m = feedCmd(t, m, m.loadLog("squad", m.since))
 	for _, s := range m.activeStreams() {
 		if s.Member == "kowal" {
 			t.Fatalf("kowal settled with an empty reply and still has a stream: %+v", s)
@@ -350,33 +349,33 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	ev.add(t, "4. empty reply", fmt.Sprintf("active streams after kowal's empty turn: %d (kowal removed)", len(m.activeStreams())), m.View())
 
 	// 5. The finished answer replaces the streaming row.
-	g.push("message.member", "matt", "Zrobione: raport gotowy.")
+	g.push("message.member", "matt", "Done: report ready.")
 	g.push("turn.settled", "matt", "")
-	m = feedCmd(t, m, m.loadLog("sztab", m.since))
+	m = feedCmd(t, m, m.loadLog("squad", m.since))
 	if len(m.activeStreams()) != 0 {
 		t.Fatalf("streams still active after the turn settled: %+v", m.activeStreams())
 	}
 	transcript := ansi.Strip(strings.Join(m.transcriptLines(), "\n"))
-	if !strings.Contains(transcript, "Zrobione: raport gotowy.") {
+	if !strings.Contains(transcript, "Done: report ready.") {
 		t.Fatalf("the finished answer is missing from the transcript:\n%s", transcript)
 	}
 	ev.add(t, "5. final message", "streaming row replaced by the finished message", m.View())
 
 	// 6. /find over the live transcript.
-	m, _, _ = m.handleRoomUXCommand("/find raport")
+	m, _, _ = m.handleRoomUXCommand("/find report")
 	if !strings.Contains(m.notice, "1 match") {
-		t.Fatalf("/find notice = %q, want one hit for raport", m.notice)
+		t.Fatalf("/find notice = %q, want one hit for report", m.notice)
 	}
 	ev.add(t, "6. /find", strings.SplitN(m.notice, "\n", 2)[0], m.View())
 
 	// 7. /cost from the gateway's usage numbers. The numbers ride a fresh
 	// member reply, because that is how the gateway reports them.
 	g.mu.Lock()
-	withUsage := g.appendLocked("message.member", "matt", "Raport gotowy, koszt policzony.")
+	withUsage := g.appendLocked("message.member", "matt", "Report ready, cost counted.")
 	withUsage.Payload["usage"] = map[string]any{"input_tokens": 1200, "output_tokens": 300, "total_tokens": 1500, "cost_usd": 0.0123}
 	g.events[len(g.events)-1] = withUsage
 	g.mu.Unlock()
-	m = feedCmd(t, m, m.loadLog("sztab", m.since))
+	m = feedCmd(t, m, m.loadLog("squad", m.since))
 	m, _, _ = m.handleRoomUXCommand("/cost")
 	if !strings.Contains(m.notice, "1500") || !strings.Contains(m.notice, "@matt") {
 		t.Fatalf("/cost notice = %q, want matt's token totals", m.notice)
@@ -424,7 +423,7 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 		c := m.shared.get()
 		return c != nil && c.Err() != nil
 	})
-	m = feedCmd(t, m, m.loadLog("sztab", m.since))
+	m = feedCmd(t, m, m.loadLog("squad", m.since))
 	if !m.reconnecting || m.backoff.Attempt() != 1 {
 		t.Fatalf("after the drop: reconnecting=%v attempts=%d, want true/1", m.reconnecting, m.backoff.Attempt())
 	}
@@ -451,7 +450,7 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 		t.Fatalf("status = %q, want the resume reported", m.status)
 	}
 	reloaded := ansi.Strip(strings.Join(m.transcriptLines(), "\n"))
-	if !strings.Contains(reloaded, "Zrobione: raport gotowy.") {
+	if !strings.Contains(reloaded, "Done: report ready.") {
 		t.Fatalf("history was not resumed after the redial:\n%s", reloaded)
 	}
 	if m.backoff.Attempt() != 0 {
@@ -462,10 +461,10 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	// 13. /compact local: the head is replaced by a brief, the tail stays.
 	var events []rooms.Event
 	for i := 1; i <= 12; i++ {
-		g.push("message.user", "", fmt.Sprintf("pytanie %d", i))
-		g.push("message.member", "matt", fmt.Sprintf("odpowiedz %d", i))
+		g.push("message.user", "", fmt.Sprintf("question %d", i))
+		g.push("message.member", "matt", fmt.Sprintf("answer %d", i))
 	}
-	m = feedCmd(t, m, m.loadLog("sztab", m.since))
+	m = feedCmd(t, m, m.loadLog("squad", m.since))
 	events = m.page.Events
 	m, _, _ = m.handleRoomUXCommand("/compact local 4")
 	if m.roomPrefs().Compaction == nil {
@@ -475,7 +474,7 @@ func TestRoomsV2Live_FullPassOverARealGateway(t *testing.T) {
 	if !strings.Contains(after, "brief") {
 		t.Fatalf("the brief is not rendered:\n%s", after)
 	}
-	if !strings.Contains(after, "odpowiedz 12") {
+	if !strings.Contains(after, "answer 12") {
 		t.Fatalf("the kept tail is missing:\n%s", after)
 	}
 	_, visible := rooms.ApplyCompaction(m.page.Events, m.roomPrefs().Compaction)

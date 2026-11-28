@@ -219,11 +219,11 @@ func TestClient_SetMemberModel(t *testing.T) {
 	s.SetMemberModelSupported(true)
 	c := dialGateway(t, s)
 
-	seat, err := c.SetMemberModel(context.Background(), "sztab", "@matt", "gpt-5-mini", "")
+	seat, err := c.SetMemberModel(context.Background(), "squad", "@matt", "gpt-5-mini", "")
 	if err != nil {
 		t.Fatalf("SetMemberModel: %v", err)
 	}
-	if seat.Model != "gpt-5-mini" || seat.Handle != "matt" || seat.RoomID != "sztab" {
+	if seat.Model != "gpt-5-mini" || seat.Handle != "matt" || seat.RoomID != "squad" {
 		t.Errorf("seat = %+v, want the model the gateway seated for that member", seat)
 	}
 	if seat.SessionID == "" {
@@ -236,7 +236,7 @@ func TestClient_SetMemberModel(t *testing.T) {
 		t.Errorf("gateway recorded %v, want the switch to have reached the wire", calls)
 	}
 	// A second seat lands on the session that already exists.
-	again, err := c.SetMemberModel(context.Background(), "sztab", "@matt", "gpt-5", "")
+	again, err := c.SetMemberModel(context.Background(), "squad", "@matt", "gpt-5", "")
 	if err != nil {
 		t.Fatalf("second SetMemberModel: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestClient_SetMemberModelSendsProvider(t *testing.T) {
 	s.SetMemberModelSupported(true)
 	c := dialGateway(t, s)
 
-	seat, err := c.SetMemberModel(context.Background(), "sztab", "@matt", "gpt-5", "openai")
+	seat, err := c.SetMemberModel(context.Background(), "squad", "@matt", "gpt-5", "openai")
 	if err != nil {
 		t.Fatalf("SetMemberModel: %v", err)
 	}
@@ -268,7 +268,7 @@ func TestClient_SetMemberModelRejections(t *testing.T) {
 	t.Run("gateway without the method", func(t *testing.T) {
 		s := tgNew(t)
 		c := dialGateway(t, s)
-		if _, err := c.SetMemberModel(ctx, "sztab", "@matt", "gpt-5", ""); err == nil {
+		if _, err := c.SetMemberModel(ctx, "squad", "@matt", "gpt-5", ""); err == nil {
 			t.Fatal("expected the gateway to refuse an unknown method")
 		}
 		if calls := s.MemberModelCalls(); len(calls) != 0 {
@@ -281,7 +281,7 @@ func TestClient_SetMemberModelRejections(t *testing.T) {
 		s.SetMemberModelSupported(true)
 		s.SetMemberModelReject(4104, "model gpt-9 is not available for this member")
 		c := dialGateway(t, s)
-		_, err := c.SetMemberModel(ctx, "sztab", "@matt", "gpt-9", "")
+		_, err := c.SetMemberModel(ctx, "squad", "@matt", "gpt-9", "")
 		if err == nil {
 			t.Fatal("expected the rejection to surface")
 		}
@@ -298,7 +298,7 @@ func TestClient_SetMemberModelRejections(t *testing.T) {
 		s := tgNew(t)
 		s.SetMemberModelSupported(true)
 		c := dialGateway(t, s)
-		if _, err := c.SetMemberModel(ctx, "sztab", "@ghost", "gpt-5", ""); err == nil {
+		if _, err := c.SetMemberModel(ctx, "squad", "@ghost", "gpt-5", ""); err == nil {
 			t.Fatal("expected an error for a member the room does not have")
 		}
 	})
@@ -309,8 +309,8 @@ func TestClient_SetMemberModelRejections(t *testing.T) {
 		c := dialGateway(t, s)
 		for _, tc := range []struct{ room, handle, model string }{
 			{room: "", handle: "@matt", model: "gpt-5"},
-			{room: "sztab", handle: "", model: "gpt-5"},
-			{room: "sztab", handle: "@matt", model: "   "},
+			{room: "squad", handle: "", model: "gpt-5"},
+			{room: "squad", handle: "@matt", model: "   "},
 		} {
 			if _, err := c.SetMemberModel(ctx, tc.room, tc.handle, tc.model, ""); err == nil {
 				t.Errorf("SetMemberModel(%q,%q,%q) should have failed locally", tc.room, tc.handle, tc.model)

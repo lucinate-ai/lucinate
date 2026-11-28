@@ -5,36 +5,31 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"unicode"
 )
 
-// ── wspólny katalog pokoju ───────────────────────────────────────────────────
+// ── the room's shared directory ──────────────────────────────────────────────
 //
-// Problem, który ten plik rozwiązuje: członkowie pokoju zapisywali pliki
-// względem katalogu SESJI (albo TUI, albo worktree), więc drugi członek ich
-// nie znajdował — katalog po prostu nie istniał po jego stronie. Pokój
-// dostaje więc jeden, wspólny, absolutny katalog na dysku, tworzony przy
-// starcie pokoju i podawany wszystkim członkom w pierwszej wiadomości.
+// The problem this file solves: room members wrote files relative to their
+// own SESSION directory (the TUI's, or the project's), so a second member
+// could not find them — the directory simply did not exist on its side. A
+// room therefore gets one shared, absolute directory on disk, created when
+// the room starts and given to every member in the first message.
 //
-// Katalog nie ma rejestru ani koordynatora: ścieżka jest deterministyczna
-// (<baza>/.rooms/<id-pokoju>), więc każdy klient, który rozwiąże pokój tak
-// sam, trafi w to samo miejsce. Stąd też reguła, że identyfikator pokoju nie
-// może wyprowadzić ścieżki poza ten katalog.
+// The directory has no registry and no coordinator: the path is
+// deterministic (<base>/.rooms/<room-id>), so every client that resolves
+// the room the same way lands in the same place. Hence the rule that a room
+// id can never lead the path outside that directory.
 
 // RoomsDirName is the directory every room's shared workspace lives in,
-// directly under the base (project root / worktree).
+// directly under the base (the project directory).
 const RoomsDirName = ".rooms"
 
-// RoomsBase returns the root room directories are created under: the Orca
-// worktree named by ORCA_WORKTREE_ID when it resolves to a directory on this
-// host, else the process working directory. Both are absolute, so the path a
-// member is handed can be used verbatim.
+// RoomsBase returns the root room directories are created under by default:
+// the process working directory, made absolute so the path a member is
+// handed can be used verbatim.
 func RoomsBase() (string, error) {
-	if p := LocalProjectPath(OrientationFromEnv().Path); p != "" {
-		return p, nil
-	}
 	wd, err := os.Getwd()
 	if err != nil {
 		return "", fmt.Errorf("rooms base: %w", err)
@@ -43,8 +38,8 @@ func RoomsBase() (string, error) {
 }
 
 // roomDirLeaf maps a room id (or name) onto one path-safe directory name.
-// Letters and digits survive in any script — a Polish room name stays
-// readable — while separators, ".." and other hostile input collapse to
+// Letters and digits survive in any script — a room name with accents
+// stays readable — while separators, ".." and other hostile input collapse to
 // '-' and are trimmed from both ends, so the id can never climb out of
 // .rooms/. Two ids that differ only in punctuation may share a directory;
 // the gateway's own ids are slugs and never do.
@@ -88,9 +83,6 @@ func EnsureRoomDir(base, roomID string) (string, error) {
 	if strings.TrimSpace(roomID) == "" {
 		return "", fmt.Errorf("room directory: room id is required")
 	}
-	if runtime.GOOS != "windows" && strings.Contains(base, `\`) {
-		return "", fmt.Errorf("room directory: %q is not a local path", base)
-	}
 	dir := RoomDir(base, roomID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("room directory %s: %w", dir, err)
@@ -104,7 +96,7 @@ func EnsureRoomDir(base, roomID string) (string, error) {
 
 // EnsureDefaultRoomDir creates the room's directory under RoomsBase() —
 // for the moment a room is seated, when there is no project context to
-// resolve yet beyond the worktree the client itself runs in.
+// resolve yet beyond the directory the client itself runs in.
 func EnsureDefaultRoomDir(roomID string) (string, error) {
 	base, err := RoomsBase()
 	if err != nil {
@@ -113,20 +105,21 @@ func EnsureDefaultRoomDir(roomID string) (string, error) {
 	return EnsureRoomDir(base, roomID)
 }
 
-// ── kontrakt handoff ─────────────────────────────────────────────────────────
+// ── the hand-off contract ────────────────────────────────────────────────────
 //
-// Sam katalog nie wystarcza: plik był „zapisany", a drugi członek go nie
-// widział. Kontrakt domyka to po obu stronach — writer czyta plik z powrotem
-// i cytuje rozmiar, reader przy braku pliku odpowiada fail-closed, nigdy nie
-// zgaduje. Blok jedzie pierwszą wiadomością pokoju razem z adresem katalogu.
+// The directory alone is not enough: a file was "saved", yet the second
+// member never saw it. The contract closes this on both sides — the writer
+// reads the file back and quotes its size, and the reader answers
+// fail-closed when the file is missing, never guessing. The block rides the
+// room's first message together with the directory's address.
 
 // HandoffReceiptPrefix opens every read-back confirmation a writer posts
 // after reading its own file back. The shape is deliberately rigid —
 //
-//	HANDOFF <ścieżka> bytes=<rozmiar>
+//	HANDOFF <path> bytes=<size>
 //
-// — bo od tego wiersza zależy, czy da się potwierdzić zapis bez ufania
-// deklaracji.
+// — because this line decides whether a write can be confirmed without
+// trusting the declaration.
 const HandoffReceiptPrefix = "HANDOFF"
 
 // handoffReceiptRe matches the receipt shape above. The path is a single
@@ -152,15 +145,15 @@ func HandoffBlock(dir string) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("[kontrakt handoff pokoju — wiąże wszystkich członków]\n")
-	fmt.Fprintf(&b, "katalog pokoju (wspólny, jeden na pokój, absolutny): %s\n", dir)
-	fmt.Fprintf(&b, "1. zapis: write_file do tego katalogu; używaj ścieżki bezwzględnej zaczynającej się od %s\n", dir)
-	b.WriteString("2. po zapisie writer ODCZYTUJE plik z powrotem i cytuje potwierdzenie w odpowiedzi: " +
-		HandoffReceiptPrefix + " <ścieżka> bytes=<rozmiar w bajtach>\n")
-	b.WriteString("3. deklaracja zapisu bez odczytu zwrotnego to błąd — odpowiedź bez potwierdzenia " +
-		HandoffReceiptPrefix + " … bytes= nie jest dowodem\n")
-	b.WriteString("4. reader: czytaj tylko z tego katalogu; przy braku pliku odpowiada fail-closed " +
-		"(„brak pliku: <ścieżka>”), nigdy nie zgaduje zawartości\n")
+	b.WriteString("[room hand-off contract — binding on every member]\n")
+	fmt.Fprintf(&b, "room directory (shared, one per room, absolute): %s\n", dir)
+	fmt.Fprintf(&b, "1. writing: write_file into this directory; use an absolute path starting with %s\n", dir)
+	b.WriteString("2. after writing, the writer READS the file back and quotes the confirmation in its reply: " +
+		HandoffReceiptPrefix + " <path> bytes=<size in bytes>\n")
+	b.WriteString("3. declaring a write without reading it back is an error — a reply without a " +
+		HandoffReceiptPrefix + " … bytes= confirmation is not evidence\n")
+	b.WriteString("4. reader: read only from this directory; when a file is missing, answer fail-closed " +
+		"(\"no file: <path>\"), never guess its contents\n")
 	return b.String()
 }
 

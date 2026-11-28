@@ -350,26 +350,26 @@ func fileModTime(path string) time.Time {
 // state produces equal bytes.
 func (b Brief) Markdown() string {
 	var sb strings.Builder
-	sb.WriteString("# Brief projektu\n\n")
+	sb.WriteString("# Project brief\n\n")
 	if b.Project != "" {
-		fmt.Fprintf(&sb, "- projekt: %s\n", b.Project)
+		fmt.Fprintf(&sb, "- project: %s\n", b.Project)
 	}
 	if b.Path != "" {
-		fmt.Fprintf(&sb, "- ścieżka: %s\n", b.Path)
+		fmt.Fprintf(&sb, "- path: %s\n", b.Path)
 	}
 	if b.Branch != "" {
-		fmt.Fprintf(&sb, "- gałąź: %s\n", b.Branch)
+		fmt.Fprintf(&sb, "- branch: %s\n", b.Branch)
 	}
 	if b.Head != "" {
 		fmt.Fprintf(&sb, "- head: %s\n", b.Head)
 	}
-	fmt.Fprintf(&sb, "- brudne pliki: %d\n", b.Dirty)
+	fmt.Fprintf(&sb, "- dirty files: %d\n", b.Dirty)
 
-	sb.WriteString("\n## Zasady pracy (pokój)\n")
-	sb.WriteString("- przed pracą: sprawdź <roomdir>/work.jsonl, nie powtarzaj zadania, które ma już właściciela; nowe zadanie dopisz jako claim\n")
-	sb.WriteString(`- claim dopisz jako linie JSON: {"task":"...","owner":"@handle","status":"claim|done|blocked","artifact":"plik","bytes":0}` + "\n")
-	sb.WriteString("- po zapisie pliku: w odpowiedzi podaj `HANDOFF <ścieżka> bytes=<rozmiar>`\n")
-	sb.WriteString("- nie deklaruj zapisu bez odczytu zwrotnego\n")
+	sb.WriteString("\n## Working rules (room)\n")
+	sb.WriteString("- before working: check <roomdir>/work.jsonl, do not repeat a task that already has an owner; append a new task as a claim\n")
+	sb.WriteString(`- append a claim as a JSON line: {"task":"...","owner":"@handle","status":"claim|done|blocked","artifact":"file","bytes":0}` + "\n")
+	sb.WriteString("- after writing a file: give `HANDOFF <path> bytes=<size>` in your reply\n")
+	sb.WriteString("- do not declare a write without reading it back\n")
 
 	if len(b.Rules) > 0 {
 		var body strings.Builder
@@ -377,7 +377,7 @@ func (b Brief) Markdown() string {
 			body.WriteString(rule)
 			body.WriteString("\n")
 		}
-		appendSection(&sb, "\n## Zasady (AGENTS.md)\n", body.String())
+		appendSection(&sb, "\n## Rules (AGENTS.md)\n", body.String())
 	}
 	if strings.TrimSpace(b.Readme) != "" {
 		appendSection(&sb, "\n## README\n", ensureTrailingNewline(b.Readme))
@@ -389,7 +389,7 @@ func (b Brief) Markdown() string {
 			body.WriteString(dir)
 			body.WriteString("/\n")
 		}
-		appendSection(&sb, "\n## Co tu jest\n", body.String())
+		appendSection(&sb, "\n## What is here\n", body.String())
 	}
 	if len(b.DirtyFiles) > 0 {
 		var body strings.Builder
@@ -398,7 +398,7 @@ func (b Brief) Markdown() string {
 			body.WriteString(path)
 			body.WriteString("\n")
 		}
-		appendSection(&sb, "\n## Brudne pliki\n", body.String())
+		appendSection(&sb, "\n## Dirty files\n", body.String())
 	}
 	if len(b.Tasks) > 0 {
 		var body strings.Builder
@@ -407,7 +407,7 @@ func (b Brief) Markdown() string {
 			body.WriteString(task)
 			body.WriteString("\n")
 		}
-		appendSection(&sb, "\n## Zadania (openspec)\n", body.String())
+		appendSection(&sb, "\n## Tasks (openspec)\n", body.String())
 	}
 	if strings.TrimSpace(b.Handoff) != "" {
 		appendSection(&sb, "\n## Handoff\n", ensureTrailingNewline(b.Handoff))

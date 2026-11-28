@@ -5,7 +5,7 @@
 - [ ] 1.1 `internal/rooms`: room, member and event types, `groups.*` client, roster bounds (2–6)
 - [ ] 1.2 Routing, discussion budget, evidence, export, compaction, search, presets and preferences
 - [ ] 1.3 Reconnect on exponential backoff; resume from the transcript cursor
-- [ ] 1.4 Shared room directory and the hand-off contract in the first message
+- [ ] 1.4 Project context from the project directory, shared room directory and the hand-off contract in the first message
 
 ## 2. TUI and CLI
 

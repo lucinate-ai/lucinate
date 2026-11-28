@@ -88,7 +88,7 @@ func TestRoomsCreate_RetriedIDLeavesNoOrphanDirectory(t *testing.T) {
 
 func TestRoomsCreateFromPreset_MintedIDRepointsThePreset(t *testing.T) {
 	s := tg.New(t, tg.DefaultOptions())
-	s.SetRoomIDConflict("room_id belongs to a disbanded room", "sztab")
+	s.SetRoomIDConflict("room_id belongs to a disbanded room", "squad")
 
 	m := w1GatewayModel(t, s)
 	path, err := rooms.DefaultPresetsPath()
@@ -96,7 +96,7 @@ func TestRoomsCreateFromPreset_MintedIDRepointsThePreset(t *testing.T) {
 		t.Fatalf("DefaultPresetsPath: %v", err)
 	}
 	store := rooms.PresetStore{}
-	if err := store.Add(rooms.Preset{Name: "Sztab", RoomID: "sztab", ThreadID: "main",
+	if err := store.Add(rooms.Preset{Name: "Squad", RoomID: "squad", ThreadID: "main",
 		Members: rooms.RosterFor([]string{"matt", "kowal"})}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestRoomsCreateFromPreset_MintedIDRepointsThePreset(t *testing.T) {
 	if m.err != nil {
 		t.Fatalf("starting a predefined room whose id is gone: %v", m.err)
 	}
-	if m.openRoomID == "" || m.openRoomID == "sztab" {
+	if m.openRoomID == "" || m.openRoomID == "squad" {
 		t.Fatalf("open room = %q, want the minted id", m.openRoomID)
 	}
 	requireRoomDir(t, m.openRoomID)
@@ -121,7 +121,7 @@ func TestRoomsCreateFromPreset_MintedIDRepointsThePreset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadPresets: %v", err)
 	}
-	preset := again.Find("Sztab")
+	preset := again.Find("Squad")
 	if preset == nil {
 		t.Fatal("the preset disappeared")
 	}
