@@ -8,7 +8,9 @@ gateway, so they run entirely on the client and never reach the backend when han
 This spec covers command dispatch, the full set of built-in commands and their individual
 behaviours, tab completion, the yes/no confirmation pattern, and the routine-active
 navigation gate.
+
 ## Requirements
+
 ### Requirement: Slash command interception and dispatch
 
 The system SHALL intercept input that begins with `/` via `handleSlashCommand()` in
@@ -470,3 +472,19 @@ The Enter handler SHALL resolve it: `y` cancels any in-flight turn and clears th
 - **WHEN** the user answers `n` or presses Esc
 - **THEN** the prompt is dismissed, and any active routine and queued messages are kept
 
+### Requirement: /stats always answers
+
+A `/stats` the user typed SHALL always end in an answer: the usage table, the load error, or
+"/stats is not available on this connection" for a backend without `UsageBackend` or one that
+returns no usage. The usage load SHALL send the chat's own session key, and a chat without a
+session SHALL say so instead of asking the backend.
+
+#### Scenario: /stats on a backend without usage
+- **GIVEN** a backend that does not implement `UsageBackend`
+- **WHEN** the user submits `/stats`
+- **THEN** a system message says `/stats` is not available on this connection
+
+#### Scenario: /stats reports a load failure
+- **GIVEN** a usage load that fails
+- **WHEN** the user has submitted `/stats`
+- **THEN** a system message reports the error instead of a loading placeholder
