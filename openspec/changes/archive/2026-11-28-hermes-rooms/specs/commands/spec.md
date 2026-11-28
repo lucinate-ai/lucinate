@@ -2,10 +2,14 @@
 
 ### Requirement: Built-in slash command catalogue
 
-The system SHALL provide the following built-in slash commands. Backend-only commands
-(marked **OpenClaw only** or **Hermes only**) SHALL render a "not available on this connection"
-system message on connections that do not support them (see the `connections` spec — capability
-negotiation).
+The system SHALL provide the built-in slash commands listed in the catalogue scenario below.
+Backend-only commands (marked **OpenClaw only** or **Hermes only**) SHALL render a "not available
+on this connection" system message on connections that do not support them (see the `connections`
+spec — capability negotiation).
+
+#### Scenario: Built-in command catalogue
+- **WHEN** the user submits any command in the table below
+- **THEN** it behaves as described
 
 | Command | What it does |
 |---|---|
@@ -39,8 +43,8 @@ negotiation).
 | `/record on` | Begin streaming canonical conversation messages to a transcript file |
 | `/record off` | Stop the active recording and report the file path |
 | `/reset` | Delete the session and start fresh — see the `sessions` spec |
-| `/rooms` | Open the rooms view — Hermes hosted group chats with Hermes profiles — see the `rooms` spec — **Hermes only** |
 | `/routine <name>` | Activate a stored routine in the current session — see the `routines` spec |
+| `/rooms` | Open the rooms view, a backend's hosted group chats — see the `rooms` spec — **Hermes only** |
 | `/routines` | Open the routines manager (list/view/edit/delete) — see the `routines` spec |
 | `/sessions` | Open the session browser — see the `sessions` spec |
 | `/settings` | Open the settings view by emitting `showConfigMsg{}` (alias: `/config`) |
@@ -55,11 +59,11 @@ negotiation).
 - **WHEN** the user submits `/crons`, `/cron <name>`, `/stats`, or `/think`
 - **THEN** a "not available on this connection" system message is rendered
 
-#### Scenario: /rooms on a non-Hermes connection
-- **GIVEN** an OpenClaw or OpenAI-compatible connection
+#### Scenario: /rooms on a connection without rooms
+- **GIVEN** a connection whose backend does not host rooms
 - **WHEN** the user submits `/rooms`
-- **THEN** a "not available on this connection" system message names the Hermes requirement
-- **AND** no gateway socket is dialled
+- **THEN** a "not available on this connection" system message is rendered
+- **AND** no rooms connection is opened
 
 #### Scenario: Alias resolves to canonical command
 - **WHEN** the user submits `/config`

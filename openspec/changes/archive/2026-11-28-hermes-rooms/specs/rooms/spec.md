@@ -18,16 +18,7 @@ statistics and search.
 
 ### Requirement: Mention routing
 
-The system SHALL parse `@handle` mentions out of an outgoing message using the gateway's own
-mention grammar (`@([A-Za-z0-9][A-Za-z0-9._:-]*)`) and SHALL resolve them against the room's
-roster, matching either the member's handle or its profile name.
-
-An `@` preceded by a handle character SHALL NOT start a mention, so an email address in a
-message is not mistaken for one. A mention that matches no roster member SHALL NOT stop the
-message: it SHALL be sent as written and reported to the user, because the gateway remains
-the authority on which profiles a room contains.
-
-`@all` and `@everyone` SHALL address the whole roster and SHALL NOT be rewritten.
+The system SHALL parse `@handle` mentions with the gateway's grammar (`@([A-Za-z0-9][A-Za-z0-9._:-]*)`) and resolve them against the roster by handle or profile name. An `@` preceded by a handle character SHALL NOT start a mention. A mention that matches no member SHALL be sent as written and reported to the user. `@all` and `@everyone` SHALL address the whole roster and SHALL NOT be rewritten.
 
 #### Scenario: A mention addresses one member
 
@@ -94,24 +85,11 @@ non-ASCII character ends the handle. The client cannot fix that — the same
 grammar decides routing on the gateway — so it mirrors it and makes the
 consequence visible.
 
+> **Detail:** An email address is therefore not a mention. The gateway remains the authority on which profiles a room contains, so an unknown mention never blocks the message.
+
 ### Requirement: Routing modes
 
-The system SHALL support three routing modes per room: `broadcast` (the default — the whole
-roster answers), `moderator` (one nominated member answers) and `round-robin` (the roster
-takes turns). The mode SHALL be selectable with `/mode broadcast|moderator|round-robin`, and
-the moderator with `/moderator [@handle]`.
-
-A mode SHALL steer only messages that carry no mention of their own: an explicit `@handle`
-SHALL always win, because the user typed it.
-
-Moderator and round-robin routing SHALL append the chosen member's mention to the outgoing
-text, since mention routing is server-side.
-
-The round-robin cursor SHALL advance once per routed message and SHALL be persisted, so the
-rotation survives a restart.
-
-A moderator that matches no roster member SHALL fall back to the roster's first member and
-SHALL say so.
+Each room SHALL have a routing mode: `broadcast` (the default, the whole roster answers), `moderator` (one nominated member) or `round-robin` (members take turns), set with `/mode` and, for the moderator, `/moderator [@handle]`. A mode SHALL steer only messages without a mention, by appending the chosen member's mention. The round-robin cursor SHALL advance once per routed message and be persisted. A moderator that matches no member SHALL fall back to the first member and say so.
 
 #### Scenario: Round-robin walks the roster in order
 
@@ -139,18 +117,11 @@ SHALL say so.
 - **THEN** the command is refused with the accepted modes named
 - **AND** nothing is sent to the room
 
+> **Detail:** An explicit `@handle` always wins because the user typed it. Routing is server-side, so a mode can only add a mention to the text it sends; the persisted cursor keeps the rotation across restarts.
+
 ### Requirement: Live member activity
 
-While a member is answering, the system SHALL render that member's live row from the gateway's
-own activity surface: the room's state poll reports `member_activity` (member id and task
-status) and the renderer SHALL show one working row per active member, prefixed by a braille
-spinner that advances every 120 ms. Text deltas SHALL be used when a gateway emits them, and
-its absence SHALL NOT be presented as a fault or as an empty answer.
-
-The spinner SHALL run only while a member is active, and the row SHALL be removed the moment
-the state poll no longer reports that member — including when the turn ends with no text,
-because an empty answer is a real outcome and a spinner left against a silent member reads as a
-hung room.
+While a member is answering, the system SHALL show one working row per active member, taken from the state poll's `member_activity`, with a braille spinner that advances every 120 ms. Text deltas SHALL be shown when a gateway emits them, and their absence SHALL NOT read as a fault or an empty answer. The row SHALL be removed as soon as the poll no longer reports the member, including when the turn ends with no text.
 
 #### Scenario: An answering member shows a working row
 - **GIVEN** a state poll reporting `member_activity` for `@matt`
@@ -192,18 +163,11 @@ hung room.
 - **THEN** the streaming row disappears
 - **AND** the finished text is rendered in the transcript
 
+> **Detail:** An empty answer is a real outcome; a spinner left against a silent member reads as a hung room.
+
 ### Requirement: Reconnect and resume
 
-When the gateway socket is lost, the system SHALL NOT discard the transcript on screen. It
-SHALL drop the dead connection, report the loss, and redial on an exponential backoff (500 ms
-doubling to a 30 s ceiling), then resume by refetching the log from the cursor the view already
-holds, so no event is lost or repeated.
-
-A failure the socket cannot fix — a JSON-RPC error, or a deliberate local close — SHALL NOT be
-treated as a disconnect.
-
-The backoff SHALL reset after a successful redial, and a scheduled redial SHALL be ignored if
-a later attempt has superseded it.
+When the gateway connection is lost, the system SHALL keep the transcript on screen, report the loss, and redial with exponential backoff (500 ms doubling to a 30 s ceiling), then refetch the log from the cursor it holds so no event is lost or repeated. A gateway error or a deliberate local close SHALL NOT count as a disconnect. The backoff SHALL reset after a successful redial, and a superseded scheduled redial SHALL be ignored.
 
 #### Scenario: A dropped socket arms the backoff and keeps the transcript
 
@@ -254,18 +218,7 @@ a later attempt has superseded it.
 
 ### Requirement: Interrupted replies
 
-When the connection drops while a member is answering, the system SHALL keep
-what already arrived and mark that reply as interrupted, because the gateway log
-never records the failure: no `turn.settled` event is coming, so the transcript
-alone would show a reply that is still being written forever.
-
-The interrupted row SHALL show the partial text that did arrive, or state that
-no output arrived. The room SHALL return to a ready state — the composer usable,
-queued messages drained — and the spinner SHALL stop.
-
-The marker SHALL be cleared once that member answers again, where "answers
-again" means an event newer than the interruption. A reconnect's replay of
-history the client had already seen SHALL NOT clear it.
+When the connection drops while a member is answering, the system SHALL keep the partial reply and mark it interrupted, showing the text that arrived or stating that none did. The room SHALL return to ready: the composer usable, queued messages drained and the spinner stopped. The marker SHALL clear when that member produces an event newer than the interruption; a reconnect's replay of history already seen SHALL NOT clear it.
 
 #### Scenario: A half-written reply stays visible and marked
 
@@ -292,6 +245,8 @@ history the client had already seen SHALL NOT clear it.
 - **GIVEN** an interrupted reply recorded after the newest event the client held
 - **WHEN** a successful reconnect refetches that same history
 - **THEN** the marker stays, because nothing new was proven about the turn
+
+> **Detail:** The gateway log never records the failure: no `turn.settled` arrives, so without the marker the reply would look as if it were still being written.
 
 ### Requirement: Transcript export
 
@@ -323,20 +278,7 @@ directory.
 
 ### Requirement: Long-conversation compaction
 
-`/compact [N]` SHALL summarise the older part of the transcript — everything except the last
-`N` message events, which stay verbatim — and SHALL leave that summary in place of the
-summarised messages. `N` SHALL default to 6 and SHALL be bounded at 100.
-
-The brief SHALL be produced by the room: the system SHALL post a summarisation request to the
-room (routed by the room's mode) and store the first member reply that follows it as the brief.
-`/compact local [N]` SHALL instead build a deterministic local brief, so compaction still works
-with no reachable roster.
-
-The request that produced a brief SHALL be hidden with the messages it summarises, and the
-compaction SHALL be persisted per room.
-
-The gateway transcript is append-only and shared, so compaction SHALL be a client-side view: it
-SHALL never modify the room's log.
+`/compact [N]` SHALL replace the transcript older than the last `N` message events (default 6, at most 100) with a brief. The brief SHALL be the first member reply to a summarisation request posted to the room; `/compact local [N]` SHALL build a deterministic local brief instead. The request SHALL be hidden with the messages it summarises, the compaction SHALL be persisted per room, and the room's log SHALL never be modified.
 
 #### Scenario: The head is replaced and the tail kept
 
@@ -386,6 +328,8 @@ SHALL never modify the room's log.
 because a hand-edited file must not lock `/compact` out, but a window the user
 typed is either honoured or refused — compacting with a different `N` than
 asked would discard history the user meant to keep.
+
+> **Detail:** Compaction is a client-side view because the gateway transcript is append-only and shared. The request is routed by the room's mode. The local form keeps compaction working with no reachable roster.
 
 ### Requirement: Per-member header colours
 
@@ -579,18 +523,7 @@ keep animating for it.
 
 ### Requirement: Member approvals, retries, and cancellation
 
-The system SHALL render the gateway's `pending_actions` and `blocked` state, and SHALL let the
-user resolve them without leaving the transcript:
-
-- `/approve @handle once|deny` SHALL resolve the single pending approval for that member,
-  sending the exact `member_id`, `task_id`, `execution_generation`, and `request_id` the state
-  reported.
-- `/retry` SHALL retry the room's indeterminate task when the state offers one.
-- `/stop` SHALL cancel queued and running member turns.
-
-An approval with no pending action, an ambiguous one (more than one pending action for the
-member), or a stale one SHALL be refused with the reason named, and nothing SHALL be sent.
-The CLI SHALL expose the same three verbs as `rooms approve`, `rooms retry`, and `rooms rename`.
+The system SHALL show the gateway's `pending_actions` and `blocked` state and offer `/approve @handle once|deny` for that member's single pending approval, `/retry` for an indeterminate task the state offers, and `/stop` to cancel queued and running turns. An approval with no pending action, more than one, or a stale one SHALL be refused with the reason, sending nothing. The CLI SHALL offer `rooms approve`, `rooms retry` and `rooms rename`.
 
 #### Scenario: A blocked member is visible
 - **GIVEN** a room whose state reports one pending approval for `@kowal`
@@ -617,21 +550,11 @@ The CLI SHALL expose the same three verbs as `rooms approve`, `rooms retry`, and
 - **AND** the status line reports how many turns were cancelled
 - **AND** the composer is usable again
 
+> **Detail:** `/approve` sends the exact `member_id`, `task_id`, `execution_generation` and `request_id` the state reported; the coordinates are never guessed.
+
 ### Requirement: Project context comes from the project directory
 
-A room's project context SHALL be a project directory: its absolute path and, as the project
-label, the directory's base name. The CLI SHALL take it from `--project <dir>` on
-`rooms create` and `rooms send`; without the flag, `rooms send` SHALL use the project stored on
-the predefined room the room was seated from, and otherwise the process working directory. The
-TUI SHALL use the predefined room's project, else the working directory. A predefined room SHALL
-store its project directory under the JSON key `project`. A relative directory SHALL be made
-absolute. The room's shared directory SHALL be created under the project directory as
-`<project>/.rooms/<room-id>`; a project path that is not a directory SHALL be an error, not a
-silent fallback.
-
-The orientation block on a room's first message SHALL state the project label and directory, in
-English, followed by the room's hand-off contract, and SHALL NOT instruct members to use any
-tool-specific commands.
+A room's project context SHALL be a project directory: its absolute path, labelled with its base name, taken from `--project <dir>` on the CLI, else the predefined room's stored `project`, else the working directory. The shared directory SHALL be `<project>/.rooms/<room-id>`, and a project path that is not a directory SHALL be an error. The first message's orientation SHALL state the project label and directory, then the hand-off contract, in English and with no tool-specific instructions.
 
 #### Scenario: The working directory is the default project
 
@@ -654,6 +577,8 @@ tool-specific commands.
 - **WHEN** the room is created
 - **THEN** the command fails with an error naming the path
 - **AND** no room directory is created elsewhere
+
+> **Detail:** `rooms create` and `rooms send` take `--project`; the TUI uses the predefined room's project or the working directory. A relative path is made absolute, and a predefined room stores the directory under the JSON key `project`.
 
 ### Requirement: The room's discussion policy is visible in the app
 
@@ -750,13 +675,7 @@ SHALL NOT imply that the client decides who runs.
 
 ### Requirement: The first room message tells members the owner is the audience
 
-The client SHALL append a talk contract to the first message of every room, once, whether or not
-the room carries a project orientation. The contract SHALL state that the owner is a participant
-and the source of decisions and missing numbers; that one concrete question to the owner ends the
-turn with no files and no `HANDOFF`; that citing a peer opens the next round and needs the owner's
-blessing; that a request for a conversation, brainstorming or a plan is a conversation, not an
-order for a document; and that waiting on the owner must be said out loud. The contract is an
-instruction the client injects into text; the client does not claim to enforce who runs.
+The client SHALL append a talk contract to every room's first message, once. It SHALL state that the owner is a participant and the source of decisions and missing figures; that one concrete question to the owner ends the turn with no files and no `HANDOFF`; that citing a peer opens the next round and needs the owner's blessing; that a request to talk or plan is not an order for a document; and that waiting on the owner must be said aloud.
 
 #### Scenario: The first message carries the contract
 
@@ -776,6 +695,8 @@ instruction the client injects into text; the client does not claim to enforce w
   the owner one concrete question
 - **THEN** that reply violates the contract — a question to the owner ends the turn and is the
   expected answer, not a document or a peer mention
+
+> **Detail:** The contract is text the client injects, whether or not the room carries a project orientation; the client does not claim to enforce who runs.
 
 ### Requirement: A discourse that ends silently returns the ball to the owner
 
@@ -836,15 +757,7 @@ identifier, because that row reports an action, not a member.
 
 ### Requirement: The evidence row appears only when a write was claimed
 
-The client SHALL mark a member reply as a write claim without a receipt only when that reply both
-uses a write marker and names a deliverable — a file with a deliverable extension, or an explicit
-first-person delivery. A reply that merely mentions a path SHALL be treated as discussion, with no
-evidence row. A reply that denies writing SHALL NOT be marked. The markers SHALL cover English
-(claim words such as `wrote`, `written`, `saved`, `created`, `deployed`, `generated`; first-person
-deliveries such as `I wrote`, `I saved`, `I created`; denials such as `did not write`,
-`didn't write`, `haven't written`, `not saved`, `no file written`), and SHALL match only at the
-start of a word. Polish markers SHALL be kept as an additional language set. Every detail string
-the row shows SHALL be English.
+The client SHALL mark a reply as an unconfirmed write claim only when it uses a write marker and names a deliverable (a file with a deliverable extension, or a first-person delivery). A reply that only mentions a path, or that denies writing, SHALL NOT be marked. Markers SHALL match at the start of a word and SHALL cover English, keeping Polish as an additional language set. Every detail string the row shows SHALL be English.
 
 #### Scenario: A reply that only quotes a path
 
@@ -879,3 +792,5 @@ the row shows SHALL be English.
 
 - **WHEN** a reply carries `HANDOFF <path> bytes=<n>` and the file on disk matches
 - **THEN** the reply is marked verified (unchanged), and a wrong byte count stays failed (unchanged)
+
+> **Detail:** English markers include claim words (`wrote`, `written`, `saved`, `created`, `deployed`, `generated`), first-person deliveries (`I wrote`, `I saved`, `I created`) and denials (`did not write`, `didn't write`, `haven't written`, `not saved`, `no file written`).

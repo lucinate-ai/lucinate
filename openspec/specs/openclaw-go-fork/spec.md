@@ -17,11 +17,7 @@ and re-synced, and the conditions under which the fork is retired.
 
 The build SHALL consume our fork of `openclaw-go`
 ([`outofcoffee/openclaw-go`](https://github.com/outofcoffee/openclaw-go)) as the gateway
-client dependency rather than the upstream module (`a3tai/openclaw-go`) directly. This
-divergence is deliberate and expected to persist: upstream tracks the openclaw gateway
-via a release-sync process that lags the gateway itself by weeks, so fixes we need (e.g.
-gateway protocol v4 support) are not yet available upstream. The fork exists so we can
-ship without waiting on an upstream merge.
+client dependency rather than the upstream module (`a3tai/openclaw-go`) directly.
 
 #### Scenario: Client depends on the fork, not upstream
 
@@ -30,19 +26,17 @@ ship without waiting on an upstream merge.
 - **THEN** it consumes `outofcoffee/openclaw-go` (our fork)
 - **AND** does not depend on the upstream module directly
 
+> **Detail:** This divergence is deliberate and expected to persist: upstream tracks the
+> openclaw gateway via a release-sync process that lags the gateway itself by weeks, so fixes
+> we need (e.g. gateway protocol v4 support) are not yet available upstream. The fork exists
+> so we can ship without waiting on an upstream merge.
+
 ### Requirement: go.mod require plus replace wiring
 
 `go.mod` SHALL keep the upstream module path `github.com/a3tai/openclaw-go` in `require`
-and redirect it to a **tag on our fork** with a `replace` directive:
-
-```
-require github.com/a3tai/openclaw-go v1.20260325.1-...   // upstream pseudo-version
-replace github.com/a3tai/openclaw-go => github.com/outofcoffee/openclaw-go v1.20260430.0-lucinate.2
-```
-
-The module path SHALL stay `github.com/a3tai/openclaw-go` (the fork does not rename its
-module), so upstream and fork stay drop-in compatible and the day upstream ships what we
-need we delete the `replace` line and bump the `require`.
+and redirect it to a **tag on our fork** with a `replace` directive. The module path SHALL
+stay `github.com/a3tai/openclaw-go` (the fork does not rename its module), so upstream and
+fork stay drop-in compatible.
 
 #### Scenario: Upstream path redirected to the fork tag
 
@@ -50,6 +44,18 @@ need we delete the `replace` line and bump the `require`.
 - **WHEN** the module is resolved
 - **THEN** a `replace` directive redirects it to `github.com/outofcoffee/openclaw-go` at a fork tag such as `v1.20260430.0-lucinate.2`
 - **AND** the module path remains `github.com/a3tai/openclaw-go` because the fork does not rename its module, keeping upstream and fork drop-in compatible
+
+```
+require github.com/a3tai/openclaw-go v1.20260325.1-...   // upstream pseudo-version
+replace github.com/a3tai/openclaw-go => github.com/outofcoffee/openclaw-go v1.20260430.0-lucinate.2
+```
+
+#### Scenario: Dropping the replace once upstream ships
+
+- **GIVEN** upstream ships what we need
+- **WHEN** the dependency is updated
+- **THEN** the `replace` line is deleted and the `require` is bumped, with no import-path
+  changes because the module path never diverged
 
 ### Requirement: Pin a tag, never a branch or SHA
 
@@ -66,21 +72,20 @@ build is always reproducible and dependency bumps are deliberate.
 
 The fork SHALL carry our not-yet-upstreamed patches as a queue on top of upstream, with
 **one feature per branch**, each cut from `upstream/main` and opened as its own upstream
-PR (so it *can* merge when upstream catches up). The current feature branches are:
-
-- `feat/protocol-v4-range` — advertise a v3–v4 protocol range.
-- `feat/bootstrap-token-connect` — setup-code bootstrap token + node→operator handoff.
-
-The **`lucinate` integration branch** SHALL equal `upstream/main` + every patch above,
-cherry-picked. This is the only thing lucinate depends on. It SHALL be tagged
-`v1.20260430.<base>-lucinate.<n>`, where the date is the upstream base and `<n>`
-increments per patch-set revision.
+PR. The **`lucinate` integration branch** SHALL equal `upstream/main` + every feature patch,
+cherry-picked, and is the only thing lucinate depends on. It SHALL be tagged
+`v1.20260430.<base>-lucinate.<n>`, where the date is the upstream base and `<n>` increments
+per patch-set revision.
 
 #### Scenario: One feature per branch, each an upstream PR
 
 - **GIVEN** patches not yet accepted upstream
 - **WHEN** they are carried in the fork
 - **THEN** each is a single feature on its own branch cut from `upstream/main` (e.g. `feat/protocol-v4-range`, `feat/bootstrap-token-connect`) and opened as its own upstream PR so it can merge when upstream catches up
+
+> **Detail:** The current feature branches are `feat/protocol-v4-range` (advertise a v3–v4
+> protocol range) and `feat/bootstrap-token-connect` (setup-code bootstrap token +
+> node→operator handoff).
 
 #### Scenario: Integration branch is the only lucinate dependency
 
@@ -93,7 +98,17 @@ increments per patch-set revision.
 When upstream cuts a new release-sync we want, or merges one of our patches, the fork
 SHALL be rebuilt on the new upstream base by resetting the integration branch to
 `upstream/main` and cherry-picking only the patches upstream has NOT merged yet, then
-cutting the next tag. In the fork repository:
+cutting the next tag. In lucinate, the `replace` SHALL then be repointed at the new tag and
+the module re-tidied and rebuilt. If a patch has landed upstream, it SHALL be dropped from the
+cherry-pick list (and its PR closed).
+
+#### Scenario: Rebuild the integration branch on a new upstream base
+
+- **GIVEN** upstream cuts a new release-sync we want, or merges one of our patches
+- **WHEN** the fork is re-synced
+- **THEN** the `lucinate` branch is reset hard to `upstream/main`, only the still-unmerged patches are cherry-picked, `go test ./... -race` is run, and the next tag `v<NEW>-lucinate.<n+1>` is cut and pushed with `--force-with-lease`
+
+In the fork repository:
 
 ```sh
 cd ~/projects/openclaw-go
@@ -112,28 +127,16 @@ git push --force-with-lease origin lucinate
 git push origin v<NEW>-lucinate.<n+1>
 ```
 
-Then in lucinate, the `replace` SHALL be repointed at the new tag and the module
-re-tidied and rebuilt:
-
-```sh
-go mod edit -replace github.com/a3tai/openclaw-go=github.com/outofcoffee/openclaw-go@v<NEW>-lucinate.<n+1>
-go mod tidy && go build ./... && go test ./...
-```
-
-If a patch has landed upstream, it SHALL be dropped from the cherry-pick list (and its
-PR closed); the rest of the queue carries forward unchanged.
-
-#### Scenario: Rebuild the integration branch on a new upstream base
-
-- **GIVEN** upstream cuts a new release-sync we want, or merges one of our patches
-- **WHEN** the fork is re-synced
-- **THEN** the `lucinate` branch is reset hard to `upstream/main`, only the still-unmerged patches are cherry-picked, `go test ./... -race` is run, and the next tag `v<NEW>-lucinate.<n+1>` is cut and pushed with `--force-with-lease`
-
 #### Scenario: Repoint lucinate at the new fork tag
 
 - **GIVEN** a new fork tag `v<NEW>-lucinate.<n+1>` has been pushed
 - **WHEN** lucinate is updated
 - **THEN** `go mod edit -replace` repoints the `replace` at the new tag, followed by `go mod tidy && go build ./... && go test ./...`
+
+```sh
+go mod edit -replace github.com/a3tai/openclaw-go=github.com/outofcoffee/openclaw-go@v<NEW>-lucinate.<n+1>
+go mod tidy && go build ./... && go test ./...
+```
 
 #### Scenario: A patch has landed upstream
 

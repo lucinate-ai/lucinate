@@ -13,21 +13,18 @@ navigation gate.
 
 ### Requirement: Slash command interception and dispatch
 
-The system SHALL intercept input that begins with `/` via `handleSlashCommand()` in
-`internal/tui/commands.go` before any message is sent to the gateway. The function SHALL
-return `(handled bool, cmd tea.Cmd)` — when `handled` is true the input SHALL be consumed
-locally and never forwarded to the backend.
+The system SHALL intercept `/`-prefixed input via `handleSlashCommand()` before
+any backend send, returning `(handled bool, cmd tea.Cmd)`;
+when `handled` is true it SHALL be consumed locally, never forwarded. Space-free input
+SHALL match the built-in `switch` case-insensitively; argument-bearing commands SHALL
+match by prefix after it. A non-built-in whose first token is a loaded skill SHALL return
+`(false, nil)` for the send path to expand, else an error system message SHALL show.
 
-Input that starts with `/` and contains no spaces SHALL be matched case-insensitively
-against a `switch` statement of built-in commands. Commands that accept an argument (e.g.
-`/agent foo`, `/model sonnet`, `/think high`) SHALL be matched by prefix check after the
-switch.
-
-Slash input that is not a built-in SHALL be checked against the loaded skill names: if the
-first token (`/foo` from `/foo bar`) matches a skill, `handleSlashCommand` SHALL return
-`(false, nil)` and let the regular send path expand it via `expandSkillReferences` (see the
-`skills` spec). If it matches neither a built-in nor a skill, an error system message SHALL
-be shown.
+#### Scenario: Non-built-in slash input checked against skills
+- **GIVEN** slash input that is not a built-in
+- **WHEN** `handleSlashCommand` checks it
+- **THEN** the first token (`/foo` from `/foo bar`) is compared against the loaded skill names (see the `skills` spec)
+- **AND** `handleSlashCommand()` lives in `internal/tui/commands.go`
 
 #### Scenario: Built-in command consumed locally
 - **WHEN** the user submits a built-in slash command such as `/clear`
@@ -37,6 +34,7 @@ be shown.
 #### Scenario: Command with an argument matched by prefix
 - **WHEN** the user submits `/model sonnet`
 - **THEN** the case-insensitive switch does not match the whole token, so the argument-bearing prefix check matches `/model ` and handles it
+- **AND** the same prefix matching applies to other argument-bearing commands such as `/agent foo` and `/think high`
 
 #### Scenario: Slash input matching a loaded skill
 - **GIVEN** a loaded skill named `foo`
@@ -50,10 +48,14 @@ be shown.
 
 ### Requirement: Built-in slash command catalogue
 
-The system SHALL provide the following built-in slash commands. Backend-only commands
-(marked **OpenClaw only** or **Hermes only**) SHALL render a "not available on this connection"
-system message on connections that do not support them (see the `connections` spec — capability
-negotiation).
+The system SHALL provide the built-in slash commands listed in the catalogue scenario below.
+Backend-only commands (marked **OpenClaw only** or **Hermes only**) SHALL render a "not available
+on this connection" system message on connections that do not support them (see the `connections`
+spec — capability negotiation).
+
+#### Scenario: Built-in command catalogue
+- **WHEN** the user submits any command in the table below
+- **THEN** it behaves as described
 
 | Command | What it does |
 |---|---|
@@ -87,8 +89,8 @@ negotiation).
 | `/record on` | Begin streaming canonical conversation messages to a transcript file |
 | `/record off` | Stop the active recording and report the file path |
 | `/reset` | Delete the session and start fresh — see the `sessions` spec |
-| `/rooms` | Open the rooms view — Hermes hosted group chats with Hermes profiles — see the `rooms` spec — **Hermes only** |
 | `/routine <name>` | Activate a stored routine in the current session — see the `routines` spec |
+| `/rooms` | Open the rooms view, a backend's hosted group chats — see the `rooms` spec — **Hermes only** |
 | `/routines` | Open the routines manager (list/view/edit/delete) — see the `routines` spec |
 | `/sessions` | Open the session browser — see the `sessions` spec |
 | `/settings` | Open the settings view by emitting `showConfigMsg{}` (alias: `/config`) |
@@ -103,11 +105,11 @@ negotiation).
 - **WHEN** the user submits `/crons`, `/cron <name>`, `/stats`, or `/think`
 - **THEN** a "not available on this connection" system message is rendered
 
-#### Scenario: /rooms on a non-Hermes connection
-- **GIVEN** an OpenClaw or OpenAI-compatible connection
+#### Scenario: /rooms on a connection without rooms
+- **GIVEN** a connection whose backend does not host rooms
 - **WHEN** the user submits `/rooms`
-- **THEN** a "not available on this connection" system message names the Hermes requirement
-- **AND** no gateway socket is dialled
+- **THEN** a "not available on this connection" system message is rendered
+- **AND** no rooms connection is opened
 
 #### Scenario: Alias resolves to canonical command
 - **WHEN** the user submits `/config`
@@ -116,13 +118,11 @@ negotiation).
 ### Requirement: /agent switches to or returns from a named agent
 
 `handleAgentCommand()` SHALL cover both `/agent` shapes. With no argument it SHALL emit
-`goBackMsg{}`, returning to the agent picker just like `/agents`. With a name it SHALL call
-`client.ListAgents()`, fuzzy-match case-insensitively against agent names and IDs (exact
-match first, then substring), then call `client.CreateSession(agentID, "main")` and emit the
-same `sessionCreatedMsg` the picker selection path uses — so the chat view rebuild is
-identical to picking from the list. Lookup failures (no match, or backend error) SHALL be
-rendered inline as a system message via `agentSwitchFailedMsg` rather than bouncing the user
-back to the picker.
+`goBackMsg{}`, like `/agents`. With a name it SHALL call `client.ListAgents()`, fuzzy-match
+case-insensitively against agent names and IDs (exact first, then substring), call
+`client.CreateSession(agentID, "main")`, and emit the picker's `sessionCreatedMsg`. Lookup
+failures (no match, or backend error) SHALL render inline as a system message via
+`agentSwitchFailedMsg`, not bounce the user to the picker.
 
 #### Scenario: Bare /agent returns to the picker
 - **WHEN** the user submits `/agent` with no argument
@@ -139,24 +139,25 @@ back to the picker.
 
 ### Requirement: /model opens the picker and switches the session model
 
-`handleModelCommand()` SHALL open the model picker when called with no argument, behaving
-identically to `/models` — the same `showModelPickerMsg` carrying the active session key and
-the current model reference. Bare `/model` SHALL NOT emit a textual report of the model in
-use; the picker is the answer to "which model am I on?" (see the `chat-ux` spec — the picker
-marks the model in use). `/models` (plural) SHALL remain as an alias for the same behaviour.
+With no argument `handleModelCommand()` SHALL open the model picker exactly as `/models` does
+and SHALL NOT emit a textual report of the model in use; `/models` SHALL remain an alias. With
+a name it SHALL call `client.ModelsList()`, fuzzy-match model IDs and names, call `client.SessionPatchModel(sessionKey, modelRef)` and update `m.modelID`. Both
+switch paths SHALL patch with the qualified `<provider>/<id>` from `qualifiedModelRef()`;
+backends that leave `provider` empty SHALL keep the bare id.
 
-With a name it SHALL call `client.ModelsList()` to retrieve available models from the gateway,
-fuzzy-match against model IDs and names (exact match first, then substring), then call
-`client.SessionPatchModel(sessionKey, modelRef)` and update `m.modelID` in the header.
+#### Scenario: Picker seeded identically to /models
+- **WHEN** bare `/model` opens the picker
+- **THEN** it sends the same `showModelPickerMsg` as `/models`, carrying the active session key and the current model reference
+- **AND** the picker is the answer to "which model am I on?" (see the `chat-ux` spec — the picker marks the model in use)
 
-Both switch paths — the `/model <name>` command and the picker — SHALL patch with
-the **qualified `<provider>/<id>` reference** produced by `qualifiedModelRef()`
-(`internal/tui/models.go`), not the bare id. `models.list` reports a provider-local id (e.g.
-`deepseek/deepseek-v4-pro`) alongside a separate `provider` field (e.g. `openrouter`), but
-`sessions.patch` — like the agent's configured `model.primary` — validates against the
-fully-qualified form (`openrouter/deepseek/deepseek-v4-pro`). Sending the bare id makes the
-gateway reject the switch with `INVALID_REQUEST: model not allowed: <id>`. Backends that
-leave `provider` empty (openai, hermes) SHALL keep the bare id unchanged.
+#### Scenario: Gateway rejects a bare provider-local id
+- **GIVEN** `models.list` reports a provider-local id (e.g. `deepseek/deepseek-v4-pro`) with a separate `provider` field (e.g. `openrouter`)
+- **WHEN** a model switch is patched via `sessions.patch`
+- **THEN** the qualified reference `openrouter/deepseek/deepseek-v4-pro` from `qualifiedModelRef()` (`internal/tui/models.go`) is sent, for both `/model <name>` and the picker
+
+> **Detail:** `sessions.patch` — like the agent's configured `model.primary` — validates
+> against the fully-qualified form. Sending the bare id makes the gateway reject the switch
+> with `INVALID_REQUEST: model not allowed: <id>`.
 
 #### Scenario: Bare /model opens the picker
 - **WHEN** the user submits `/model` with no argument
@@ -183,22 +184,31 @@ leave `provider` empty (openai, hermes) SHALL keep the bare id unchanged.
 
 ### Requirement: /cron resolves and runs a named cron job
 
-`handleCronCommand()` SHALL be gated on `backend.CronBackend` (OpenClaw only); on other
-connections it SHALL report "not available". It SHALL require a name argument — bare `/cron`
-SHALL error and point at `/crons` (the plural browser is matched by the switch first, so a
-`/cron ` prefix never swallows it).
+`handleCronCommand()` SHALL be gated on `backend.CronBackend` (OpenClaw only), reporting "not
+available" elsewhere, and SHALL require a name: bare `/cron` SHALL error and point at `/crons`.
+Resolution SHALL be asynchronous. `matchCronJobs()`
+SHALL be tiered and SHALL return every job in the winning tier. `chatModel.Update` SHALL
+show an error row, an ambiguity row, or a lone match's `pendingConfirmation`; on `y` it SHALL
+call `CronRun(id, force=true)` and report the result via `chatCronRanMsg`.
 
-Because names live on the gateway, resolution SHALL be asynchronous: the handler SHALL return
-a command that calls `CronsList` and dispatches a `cronResolveMsg` carrying the query and the
-matched jobs. `matchCronJobs()` SHALL be tiered — exact (case-insensitive) `Name`, then exact
-`ID`, then substring on either — and SHALL return every job in the winning tier because cron
-job names are **not unique**. `chatModel.Update` SHALL turn the result into one of: an error
-row (list failed or no match), an ambiguity row listing each candidate's name, `id`, and
-schedule (re-run `/cron <id>` — IDs are unique — to disambiguate), or, for a single match, a
-`pendingConfirmation` (see the confirmation pattern requirement). The confirm prompt SHALL
-show the schedule and next run and end in `(y/n)`; on `y` the action SHALL call
-`CronRun(id, force=true)` — run now regardless of schedule, matching the crons browser's
-"Run now" — and report the outcome via `chatCronRanMsg` → `replacePendingSystem`.
+#### Scenario: /crons not swallowed by the /cron prefix
+- **WHEN** the user submits `/crons`
+- **THEN** the plural browser is matched by the switch first, so the `/cron ` prefix check never swallows it
+
+#### Scenario: Asynchronous resolution
+- **WHEN** the user submits `/cron <name>`
+- **THEN** the handler returns a command that calls `CronsList` and dispatches a `cronResolveMsg` carrying the query and the matched jobs
+
+#### Scenario: Tiered matching returns the whole winning tier
+- **WHEN** `matchCronJobs()` resolves a query
+- **THEN** it tries exact (case-insensitive) `Name`, then exact `ID`, then substring on either, and returns every job in the first tier that matches
+
+> **Detail:** Names live on the gateway, so resolution cannot be synchronous. The whole tier
+> is returned because cron job names are **not unique**.
+
+#### Scenario: Cron resolution fails
+- **WHEN** `CronsList` fails or no job matches
+- **THEN** `chatModel.Update` renders an error row
 
 #### Scenario: Bare /cron errors
 - **WHEN** the user submits `/cron` with no argument
@@ -228,22 +238,30 @@ breakdown.
 
 ### Requirement: /header sets a per-agent chat header colour
 
-`handleHeaderCommand()` SHALL parse the argument, run it through
-`config.NormalizeHexColor()` (accepts `#RRGGBB`, `#RGB`, with or without the leading `#`),
-then write the canonical `#RRGGBB` value via `prefs.SetHeaderColor(agentID, hex)`, persist
-with `config.SavePreferences()`, and emit `prefsUpdatedMsg` so `AppModel.prefs` and
-`chatModel.prefs` stay in sync. The chat view's `View()` SHALL call
-`m.prefs.HeaderColorFor(m.agentID)` each render and override `headerStyle.Background()` (and
-the update-available warn-badge background, which sits inside the header) when a value is set
-for the current agent. Bare `/header` SHALL report the current agent's value; `/header reset`
-(also `default`, `off`) SHALL clear it.
+`handleHeaderCommand()` SHALL normalise input via `config.NormalizeHexColor()`, save
+canonical `#RRGGBB` via `prefs.SetHeaderColor(agentID, hex)` and
+`config.SavePreferences()`, and emit `prefsUpdatedMsg`. `View()` SHALL apply
+`m.prefs.HeaderColorFor(m.agentID)`. Bare `/header` SHALL report the value;
+`/header reset` SHALL clear it. Colours SHALL be per agent, under a nested `agents` object in
+`config.json` keyed by agent ID. With no agent ID `/header` SHALL error, with no
+global fallback.
 
-The colour SHALL be scoped per agent — switching to another agent shows that agent's own
-colour (or the built-in default). Per-agent overrides SHALL be stored under a nested `agents`
-sub-object in `config.json`, keyed by agent ID, so future per-agent settings can sit
-alongside `headerColor` without growing the file horizontally. When the active agent has no
-ID (e.g. an unbound chat), `/header` SHALL report an error rather than falling back to a
-global setting.
+#### Scenario: Accepted colour formats
+- **WHEN** the user submits `/header #F0C`, `/header F0C`, `/header #4FC3F7` or `/header 4FC3F7`
+- **THEN** `config.NormalizeHexColor()` accepts `#RRGGBB` and `#RGB`, with or without the leading `#`, and the canonical `#RRGGBB` value is stored
+
+#### Scenario: Header colour applied on render
+- **GIVEN** a header colour is set for the current agent
+- **WHEN** the chat view renders
+- **THEN** `View()` calls `m.prefs.HeaderColorFor(m.agentID)` and overrides `headerStyle.Background()` and the update-available warn-badge background, which sits inside the header
+- **AND** `prefsUpdatedMsg` keeps `AppModel.prefs` and `chatModel.prefs` in sync
+
+#### Scenario: Bare /header reports the current value
+- **WHEN** the user submits `/header` with no argument
+- **THEN** the current agent's header colour is reported
+
+> **Detail:** Per-agent overrides sit under the nested `agents` sub-object so future per-agent
+> settings can sit alongside `headerColor` without growing the file horizontally.
 
 #### Scenario: Setting a header colour
 - **WHEN** the user submits `/header #4FC3F7`
@@ -287,52 +305,40 @@ canonical-history tap, dedup signature, file layout, and lifecycle are documente
 
 ### Requirement: Tab completion menu
 
-A live menu (rendered between the conversation viewport and the input) SHALL appear as soon
-as the cursor sits at the end of a completable token with at least one matching candidate.
-Three sources SHALL feed the same menu and the same Tab/Shift+Tab semantics:
+A live menu, rendered between the conversation viewport and the input, SHALL appear once the
+cursor sits at the end of a completable token with at least one matching candidate. Three
+sources — slash commands and skills, `/agent <name>` agent names, and `/cron <name>` cron names
+— SHALL feed the same menu and the same Tab/Shift+Tab semantics. `completionAtCursor()` SHALL
+resolve the active source, slash commands first, and return a
+`completionContext{start, cursorByte, prefix, candidates}`.
 
-- **Slash commands and skills** — `matchingSlashCommands(prefix)` (`completion.go`) returns
-  built-ins from the static `slashCommands` slice in their curated order, followed by skill
-  names. Source detection: `findSlashTokenAt(value, cursorByte)`.
-- **Agent names** — the argument of `/agent <name>`. `matchingAgentNames(prefix)` returns
-  every loaded agent whose lowercased form has the prefix as a prefix, preserving each
-  agent's original casing. Source detection: `findAgentArgAt(value, cursorByte)`, which
-  treats the entire tail of the line after `/agent ` as the token (so names with spaces
-  complete in one shot).
-- **Cron names** — the argument of `/cron <name>`. `matchingCronNames(prefix)` mirrors the
-  agent source over `m.cronNames`, which `loadCronNames()` populates on init from `CronsList`
-  (a no-op on non-OpenClaw connections). Source detection: `findCronArgAt(value, cursorByte)`
-  (line begins with `/cron ` — the trailing space excludes `/crons`). The snapshot may go
-  slightly stale mid-session; `/cron <name>` always re-lists to resolve the actual run.
+#### Scenario: Slash command and skill source
+- **GIVEN** the cursor is at the end of a slash token detected by `findSlashTokenAt(value, cursorByte)`
+- **WHEN** candidates are computed
+- **THEN** `matchingSlashCommands(prefix)` (`completion.go`) returns built-ins from the static `slashCommands` slice in their curated order, followed by skill names
 
-`completionAtCursor()` SHALL resolve the active source — slash commands take priority — and
-return a `completionContext{start, cursorByte, prefix, candidates}`. The Tab handler SHALL
-dispatch a single `handleCompletionTab(ctx)` over this context, applying bash-style
-menu-complete semantics:
+#### Scenario: Agent name source
+- **GIVEN** the cursor is in the argument of `/agent <name>`, detected by `findAgentArgAt(value, cursorByte)`
+- **WHEN** candidates are computed
+- **THEN** `matchingAgentNames(prefix)` returns every loaded agent whose lowercased form has the prefix as a prefix, preserving each agent's original casing
+- **AND** the entire tail of the line after `/agent ` is treated as the token, so names with spaces complete in one shot
 
-- One match → full completion in place.
-- Multiple matches with a longest common prefix beyond what the user typed → the input is
-  extended up to that LCP. `longestCommonPrefixFold(strs)` computes a case-insensitive LCP
-  using the first candidate's casing — agent names like `Main` and `Mail` collapse to `Mai`,
-  slash candidates (already lowercase) behave identically to the byte-wise variant.
-- Multiple matches at the LCP → enter cycle mode. The first Tab snapshots the candidate list
-  into `m.completion.cycleCandidates`, sets `cycleIndex = 0`, and replaces the input with the
-  first candidate. Subsequent Tab presses advance the index modulo the snapshot length;
-  Shift+Tab decrements with the same wraparound. The snapshot persists across presses because
-  Tab returns early before `refreshCompletionMenu` runs.
+#### Scenario: Cron name source
+- **GIVEN** the line begins with `/cron ` (the trailing space excludes `/crons`), detected by `findCronArgAt(value, cursorByte)`
+- **WHEN** candidates are computed
+- **THEN** `matchingCronNames(prefix)` mirrors the agent source over `m.cronNames`, which `loadCronNames()` populates on init from `CronsList` (a no-op on non-OpenClaw connections)
 
-Any non-Tab keystroke SHALL route through `refreshCompletionMenu`, which clears `cycling` and
-recomputes `candidates` from the current textarea contents via `completionAtCursor()`. The
-menu SHALL auto-hide when no source applies (whitespace breaks a slash token, cursor leaves
-end-of-line in the agent-arg context, the input is cleared, or the message is sent —
-`Reset()` calls in the Enter handler explicitly invoke `refreshCompletionMenu` so the menu
-doesn't outlive the input).
+> **Detail:** The cron-name snapshot may go slightly stale mid-session; `/cron <name>` always
+> re-lists to resolve the actual run.
 
-The curated order in `slashCommands` (e.g. `/agents` before `/agent`, `/model` before
-`/models`) now only breaks ties for the inline ghost-hint and the legacy
-`completeSlashCommand` callers — Tab uses LCP, so the order no longer steers it.
-`setTextareaToValueWithCursor` SHALL perform the in-place replacement and reposition the
-cursor at the end of the inserted text.
+### Requirement: Tab menu-complete semantics
+
+The Tab handler SHALL dispatch one `handleCompletionTab(ctx)` over the resolved context with
+bash-style menu-complete semantics: one match SHALL complete in place; multiple matches
+SHALL extend the input to their case-insensitive longest common prefix (LCP); matches already
+at the LCP SHALL enter cycle mode, where Tab SHALL advance and Shift+Tab SHALL step back, both
+with wraparound. `setTextareaToValueWithCursor` SHALL replace in place and put the cursor
+after the inserted text.
 
 #### Scenario: Single candidate completes in place
 - **GIVEN** the cursor is at the end of a completable token with exactly one matching candidate
@@ -343,15 +349,29 @@ cursor at the end of the inserted text.
 - **GIVEN** multiple matches with a longest common prefix beyond what the user typed
 - **WHEN** the user presses Tab
 - **THEN** the input is extended up to the case-insensitive LCP computed by `longestCommonPrefixFold`
+- **AND** `longestCommonPrefixFold(strs)` uses the first candidate's casing, so agent names like `Main` and `Mail` collapse to `Mai`, while slash candidates (already lowercase) behave identically to the byte-wise variant
 
 #### Scenario: Cycling at the LCP
 - **GIVEN** multiple matches already at the LCP
 - **WHEN** the user presses Tab repeatedly
 - **THEN** the candidate list is snapshotted and each Tab advances the index modulo the snapshot length, with Shift+Tab decrementing under the same wraparound
+- **AND** the first Tab snapshots the candidates into `m.completion.cycleCandidates`, sets `cycleIndex = 0`, and replaces the input with the first candidate
+- **AND** the snapshot persists across presses because Tab returns early before `refreshCompletionMenu` runs
+
+> **Detail:** The curated order in `slashCommands` (e.g. `/agents` before `/agent`, `/model`
+> before `/models`) now only breaks ties for the inline ghost-hint and the legacy
+> `completeSlashCommand` callers — Tab uses LCP, so the order no longer steers it.
+
+### Requirement: Completion menu refresh
+
+Any non-Tab keystroke SHALL route through `refreshCompletionMenu`, which SHALL clear `cycling`
+and recompute `candidates` from the current textarea contents via `completionAtCursor()`. The
+menu SHALL auto-hide when no source applies.
 
 #### Scenario: Menu auto-hides when no source applies
 - **WHEN** whitespace breaks a slash token, the cursor leaves end-of-line in the agent-arg context, the input is cleared, or the message is sent
 - **THEN** `refreshCompletionMenu` recomputes candidates and the menu hides
+- **AND** the `Reset()` calls in the Enter handler explicitly invoke `refreshCompletionMenu` so the menu doesn't outlive the input
 
 ### Requirement: Inline ghost-hint fallback
 
@@ -371,10 +391,9 @@ the help line SHALL switch to `Tab: extend · Shift+Tab: back · N matches`.
 ### Requirement: Completion menu layout
 
 `chatModel.baseViewportHeight` SHALL record the viewport height with the menu hidden;
-`applyLayout()` SHALL shrink the viewport by `menuRowsToRender()` whenever menu state changes,
-so the conversation pane reflows cleanly. The menu SHALL suppress itself entirely when the
-baseline cannot leave at least `completionMenuViewportFloor` rows for the conversation — Tab
-still does LCP extension on the underlying state. Candidate counts above
+`applyLayout()` SHALL shrink the viewport by `menuRowsToRender()` whenever menu state changes.
+The menu SHALL suppress itself entirely when the baseline cannot leave at least
+`completionMenuViewportFloor` rows for the conversation. Candidate counts above
 `completionMenuMaxRows` SHALL collapse the tail into a `+N more` line.
 
 #### Scenario: Viewport reflows around the menu
@@ -395,12 +414,9 @@ still does LCP extension on the underlying state. Candidate counts above
 
 The chat model SHALL fetch the agent list once on init via `loadAgentNames()` and store
 display names in `m.agentNames`; completion SHALL silently degrade to a no-op when the list
-has not loaded yet or the backend errored (`matchingAgentNames` returns nil, so
-`completionAtCursor` reports an empty candidate list and the menu stays hidden).
-`findAgentArgAt` SHALL recognise the argument context only when the cursor sits at
-end-of-line and the line begins with `/agent ` (single space). An empty prefix SHALL match
-every agent — Tab on `/agent ` opens the menu listing the full roster, with the LCP/cycle
-flow taking over from there.
+has not loaded yet or the backend errored. `findAgentArgAt` SHALL recognise the argument
+context only when the cursor sits at end-of-line and the line begins with `/agent ` (single
+space). An empty prefix SHALL match every agent.
 
 #### Scenario: Agent list not loaded
 - **GIVEN** the agent list has not loaded or the backend errored
@@ -414,21 +430,10 @@ flow taking over from there.
 ### Requirement: Yes/no confirmation pattern
 
 Commands that need a yes/no (`/compact`, `/reset`, `/cron <name>`) SHALL use a two-step
-confirmation. On first invocation a `pendingConfirmation` struct SHALL be stored on the model
-containing the prompt string, an optional `runningStatus` line, and an action closure. The
-prompt SHALL be appended to the chat scrollback as a system row tagged `confirmPrompt: true`.
-On the next Enter keypress, if the input is `y` or `yes` the closure SHALL be executed;
-anything else SHALL cancel — and either way `removeConfirmPrompt()` SHALL drop the tagged
-prompt row (a brief `Confirmed.`/`Cancelled.` notification reports which) so the `(y/n)`
-question does not linger once answered. This prevents accidental data loss.
-
-When `runningStatus` is set, the confirmation handler SHALL also append a pending system row
-(`pending: true`) carrying that status text to the chat scrollback. The renderer SHALL
-animate the same braille spinner used for in-flight assistant turns next to the row, and
-`hasStreamingMessage` SHALL keep `spinnerTickCmd` firing until the action returns. The result
-handler (`sessionCompactedMsg`, `sessionClearedMsg`, `chatCronRanMsg`) SHALL call
-`replacePendingSystem` to swap the placeholder for the outcome line in place — no stale
-"Compacting session…" stuck above the result.
+confirmation. First invocation SHALL store a `pendingConfirmation` holding the prompt, an
+optional `runningStatus` line, and an action closure, and SHALL append the prompt as a system
+row tagged `confirmPrompt: true`. On the next Enter, `y` or `yes` SHALL execute the closure and
+anything else SHALL cancel; either way `removeConfirmPrompt()` SHALL drop the prompt row.
 
 #### Scenario: Confirmation accepted
 - **GIVEN** a `pendingConfirmation` is showing its `confirmPrompt`-tagged row
@@ -439,21 +444,52 @@ handler (`sessionCompactedMsg`, `sessionClearedMsg`, `chatCronRanMsg`) SHALL cal
 - **WHEN** the user's next Enter input is anything other than `y`/`yes`
 - **THEN** the action is not executed, `removeConfirmPrompt()` drops the prompt row, and a brief `Cancelled.` notification is shown
 
+> **Detail:** The two-step confirmation prevents accidental data loss. The brief
+> `Confirmed.`/`Cancelled.` notification reports which way it went, so the `(y/n)` question
+> does not linger once answered.
+
+### Requirement: Confirmation running status
+
+When `runningStatus` is set, the confirmation handler SHALL append a pending system row
+(`pending: true`) carrying that status text. The renderer SHALL animate the braille spinner
+used for in-flight assistant turns next to the row, and `hasStreamingMessage` SHALL keep
+`spinnerTickCmd` firing until the action returns. The result handler (`sessionCompactedMsg`,
+`sessionClearedMsg`, `chatCronRanMsg`) SHALL call `replacePendingSystem` to swap the placeholder
+for the outcome line in place.
+
 #### Scenario: Running status spinner
 - **GIVEN** a confirmation with `runningStatus` set is accepted
 - **WHEN** the action runs
 - **THEN** a `pending: true` system row shows the braille spinner until the result handler calls `replacePendingSystem` to swap in the outcome line
+- **AND** no stale "Compacting session…" row is left stuck above the result
 
 ### Requirement: Routine-active navigation gate
 
-Slash commands that leave the current chat SHALL route through `gateNavigation()` (`internal/tui/routines_chat.go`), which confirms with a y/n prompt before anything the user cannot recover is discarded. The gate guards two kinds of loss — a cancelled routine and a discarded send queue — so it can fire whether or not a routine is active. Two things qualify:
+Slash commands that leave the current chat SHALL route through `gateNavigation()`, which
+SHALL confirm with a y/n prompt before an active routine or queued messages are discarded. Every navigation that strands or replaces the chat
+model SHALL cancel an active routine. Only navigations that replace the chat model
+(`replacesChat=true`) SHALL guard the send queue; overlay navigations SHALL NOT warn about it.
+When nothing is at risk, the navigation SHALL run immediately with no prompt.
 
-- an **active routine** — every navigation that strands or replaces the chat model (`/agents`, `/agent`, `/agent <name>`, `/sessions`, `/crons`, `/crons all`, `/connections`, `/routine <name>`, `/routines`) SHALL cancel it, because the routine controller cannot survive a chat-view reset and silently dropping it would leak the open log file; and
-- **queued messages** — the send queue (messages typed while the agent was busy and not yet delivered) is dropped when the chat model is rebuilt wholesale. Only the navigations that replace it SHALL guard the queue (`replacesChat=true`): `/agents`, `/agent`, `/agent <name>`, `/connections`. Overlay navigations that return to the same chat model (`/sessions`, `/crons`, `/crons all`, `/routines`, `/routine <name>`, `/export routine`) keep the queue and SHALL NOT warn about it.
+#### Scenario: Navigations that cancel an active routine
+- **GIVEN** a routine is active
+- **WHEN** the user submits `/agents`, `/agent`, `/agent <name>`, `/sessions`, `/crons`, `/crons all`, `/connections`, `/routine <name>`, or `/routines`
+- **THEN** the navigation is gated and, if confirmed, cancels the routine
 
-When neither a routine nor — for a chat-replacing navigation — a queued message is at risk, the navigation SHALL run immediately with no prompt. Otherwise a `pendingNavConfirm` SHALL be set and its prompt SHALL be assembled from whichever effects apply — cancelling the active routine, discarding N queued messages, or both joined with "and" (e.g. `Switching agents will discard 2 queued messages. Continue? (y/n)`). The prompt SHALL be rendered as a band pinned directly above the input (`renderNavConfirm`), reserving conversation-viewport height like the other view regions, rather than as a top-of-screen notification.
+> **Detail:** `gateNavigation()` lives in `internal/tui/routines_chat.go`. The routine controller cannot survive a chat-view reset, and silently dropping it
+> would leak the open log file. The gate guards two kinds of loss — a cancelled routine and a
+> discarded send queue — so it can fire whether or not a routine is active.
 
-The Enter handler SHALL resolve it: `y` cancels any in-flight turn and clears the queue (`cancelTurn`), ends the routine cleanly if one is active (`endRoutine`, closing the log file), and dispatches the navigation; `n` or Esc dismisses the prompt, keeping the routine and the queue. The `pendingNavConfirm` state SHALL be independent of the generic `pendingConfirmation` so the two flows do not compete. See the `routines` spec (slash commands and gating) for the full rationale.
+#### Scenario: Navigations that guard the send queue
+- **GIVEN** the send queue holds messages typed while the agent was busy and not yet delivered
+- **WHEN** the user submits a chat-replacing navigation — `/agents`, `/agent`, `/agent <name>`, or `/connections`
+- **THEN** the queue is guarded, because it is dropped when the chat model is rebuilt wholesale
+- **AND** the overlay navigations `/sessions`, `/crons`, `/crons all`, `/routines`, `/routine <name>`, and `/export routine` return to the same chat model, keep the queue, and do not warn about it
+
+#### Scenario: Nothing at risk
+- **GIVEN** no routine is active and the send queue is empty
+- **WHEN** the user submits any navigation command
+- **THEN** the navigation runs immediately with no prompt
 
 #### Scenario: Navigation gated while a routine is active
 - **GIVEN** a routine is active
@@ -469,6 +505,28 @@ The Enter handler SHALL resolve it: `y` cancels any in-flight turn and clears th
 - **GIVEN** no routine is active and the send queue is non-empty
 - **WHEN** the user submits an overlay command that returns to the same chat model (`/crons`, `/sessions`, `/routines`, or `/export routine`)
 - **THEN** no `pendingNavConfirm` is set and the navigation runs immediately, leaving the queue intact
+
+### Requirement: Navigation confirmation prompt
+
+When a navigation is gated, a `pendingNavConfirm` SHALL be set and its prompt SHALL be
+assembled from whichever effects apply — cancelling the active routine, discarding N queued
+messages, or both joined with "and". The prompt SHALL be rendered as a band pinned directly
+above the input (`renderNavConfirm`), reserving conversation-viewport height like the other
+view regions, rather than as a top-of-screen notification.
+
+#### Scenario: Prompt assembled from the applicable effects
+- **GIVEN** no routine is active and two messages are queued
+- **WHEN** the user submits `/agents`
+- **THEN** the band above the input reads `Switching agents will discard 2 queued messages. Continue? (y/n)`
+
+### Requirement: Navigation confirmation resolution
+
+The Enter handler SHALL resolve a `pendingNavConfirm`: `y` SHALL cancel any in-flight turn and
+clear the queue (`cancelTurn`), end the routine cleanly if one is active (`endRoutine`, closing
+the log file), and dispatch the navigation; `n` or Esc SHALL dismiss the prompt, keeping the
+routine and the queue. `pendingNavConfirm` SHALL be independent of the generic
+`pendingConfirmation` so the two flows do not compete. See the `routines` spec (slash commands
+and gating) for the full rationale.
 
 #### Scenario: Confirming navigation ends the routine
 - **GIVEN** a `pendingNavConfirm` is showing

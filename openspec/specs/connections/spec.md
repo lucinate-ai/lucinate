@@ -8,7 +8,7 @@ A connection is a saved target lucinate can connect to (URL + type + auth identi
 
 ### Requirement: Connections picker as connection management surface
 
-The system SHALL manage the list of saved connections through the connections picker (`viewConnections`), which persists the list to `~/.lucinate/connections.json`. Each connection is a saved target (URL + type + auth identity). The picker SHALL be accessible as the entry view on first run, via `/connections` mid-session, or via the **Connections** action on the agent picker. The picker SHALL also expose a **Settings** action (key `s`) that opens the settings screen without leaving the pre-chat flow.
+The system SHALL manage the list of saved connections through the connections picker (`viewConnections`), which persists the list (each a saved URL + type + auth identity) to `~/.lucinate/connections.json`. The picker SHALL be accessible as the entry view on first run, via `/connections` mid-session, or via the **Connections** action on the agent picker. The picker SHALL also expose a **Settings** action (key `s`) that opens the settings screen without leaving the pre-chat flow.
 
 #### Scenario: Reaching the picker mid-session
 
@@ -24,19 +24,20 @@ The system SHALL manage the list of saved connections through the connections pi
 
 ### Requirement: Three backend types over a common interface
 
-The system SHALL ship three backend types — OpenClaw, OpenAI-compatible, and Hermes — all implementing `backend.Backend` (`internal/backend/backend.go`) so the chat / sessions / commands views are backend-agnostic. The OpenAI backend speaks HTTP+SSE+JSON over Bearer-token auth using the request builder, SSE scanner, and event emitter in `internal/backend/httpcommon`. OpenClaw and Hermes both speak a JSON message protocol over WebSocket instead — OpenClaw via the openclaw-go gateway SDK, Hermes via the `tui_gateway` JSON-RPC protocol — and SHALL NOT depend on `httpcommon`. The three backends are sibling implementations, not a base class and subclasses. Backend-specific behaviour is documented in dedicated specs:
+The system SHALL ship three backend types — OpenClaw, OpenAI-compatible, and Hermes — as sibling implementations of `backend.Backend` (`internal/backend/backend.go`) so the chat / sessions / commands views are backend-agnostic. The OpenAI backend uses the HTTP+SSE plumbing in `internal/backend/httpcommon`; OpenClaw and Hermes speak JSON over WebSocket and SHALL NOT depend on `httpcommon`. Backend-specific behaviour lives in the `backend-openclaw`, `backend-openai` and `backend-hermes` specs.
 
-- the `backend-openclaw` spec — full capability surface, device-token auth, server-side agents
-- the `backend-openai` spec — `/v1/chat/completions` streaming, on-disk agents (IDENTITY.md + SOUL.md), API-key auth
-- the `backend-hermes` spec — `tui_gateway` JSON-RPC over WebSocket (`hermes dashboard`, `/api/ws`), one synthetic agent per connection, server-side sessions, gateway-token auth
+#### Scenario: The three types differ in URL, auth and agent storage
 
-The three types differ as follows:
+- **GIVEN** a connection of each type
+- **THEN** URL shape, auth and agent storage are as follows:
 
 | Type      | URL shape                                                   | Auth                                   | Agent storage                                                                  |
 |-----------|-------------------------------------------------------------|----------------------------------------|--------------------------------------------------------------------------------|
 | OpenClaw  | `https://`/`http://`/`wss://`/`ws://` (WS endpoint derived) | Ed25519 device pairing                 | Server-side on the gateway                                                     |
 | OpenAI    | `http(s)://host/v1`                                         | Optional `Authorization: Bearer <key>` | Local under `~/.lucinate/agents/<conn-id>/<agent-id>/`                         |
 | Hermes    | `http(s)://host:9119` (`hermes dashboard` gateway, WS derived) | Gateway session token                 | Server-side in the Hermes profile; no local state                              |
+
+> **Detail:** The `backend-openclaw` spec covers the full capability surface, device-token auth and server-side agents; the `backend-openai` spec covers `/v1/chat/completions` streaming, on-disk agents (IDENTITY.md + SOUL.md) and API-key auth; the `backend-hermes` spec covers `tui_gateway` JSON-RPC over WebSocket (`hermes dashboard`, `/api/ws`), one synthetic agent per connection, server-side sessions and gateway-token auth.
 
 #### Scenario: Views stay backend-agnostic
 
@@ -48,17 +49,12 @@ The three types differ as follows:
 
 - **GIVEN** the OpenAI backend speaks HTTP+SSE+JSON over Bearer-token auth
 - **THEN** it uses the request builder, SSE scanner and event emitter in `internal/backend/httpcommon`
-- **AND** the OpenClaw and Hermes backends speak a JSON message protocol over WebSocket and do not depend on `httpcommon`
+- **AND** the OpenClaw (via the openclaw-go gateway SDK) and Hermes (via the `tui_gateway` JSON-RPC protocol) backends speak a JSON message protocol over WebSocket and do not depend on `httpcommon`
 - **AND** all three remain sibling implementations rather than a base class and subclasses
 
 ### Requirement: Adding a new backend type
 
 The `AllConnectionTypes` enum (`internal/config/connections.go`) SHALL drive the picker form's type radio. Adding a fourth backend SHALL require: implementing `backend.Backend`, extending the enum, dispatching in `DefaultBackendFactory` (`app/factory.go`), adjusting the form's type-conditional rendering, and writing a `backend_<name>.md` doc for it.
-
-`DefaultBackendFactory` has two non-TUI consumers:
-
-- `app.Send` (`lucinate send`) calls it directly to build a backend for one-shot dispatch — a new connection type that lands in the factory's switch is automatically reachable from the scripted CLI mode without further wiring (see the `one-shot` spec).
-- `app.Chat` (`lucinate chat`) defers all connect / list / create work to the TUI and just packs `Connection` / `Agent` / `Session` / `Message` overrides into `RunOptions`, so a new connection type is reachable there as soon as it works in the regular TUI (see the `chat-launch` spec).
 
 #### Scenario: Wiring a fourth backend
 
@@ -71,17 +67,21 @@ The `AllConnectionTypes` enum (`internal/config/connections.go`) SHALL drive the
 - **THEN** `app.Send` (`lucinate send`) can build it for one-shot dispatch without further wiring
 - **AND** `app.Chat` (`lucinate chat`) can reach it as soon as it works in the regular TUI
 
+> **Detail:** `DefaultBackendFactory` has two non-TUI consumers. `app.Send` calls it directly to build a backend for one-shot dispatch (see the `one-shot` spec). `app.Chat` defers all connect / list / create work to the TUI and just packs `Connection` / `Agent` / `Session` / `Message` overrides into `RunOptions` (see the `chat-launch` spec).
+
 ### Requirement: Startup entry-connection decision tree
 
-`config.ResolveEntryConnection()` (`internal/config/startup.go`) SHALL decide what the TUI's entry view is, in the following order:
+`config.ResolveEntryConnection()` (`internal/config/startup.go`) SHALL decide the TUI's entry view by trying, in order: `OPENCLAW_GATEWAY_URL`, `LUCINATE_OPENAI_BASE_URL`, the saved `defaultId`, a single stored connection, and finally the connections picker. Env-var auto-add SHALL mutate the in-memory store but SHALL NOT persist it until a successful connect, so a typo in the env URL doesn't accumulate ghost entries.
 
-1. If `OPENCLAW_GATEWAY_URL` is set, find or auto-add a matching OpenClaw connection.
-2. Else if `LUCINATE_OPENAI_BASE_URL` is set, find or auto-add a matching OpenAI connection (with `LUCINATE_OPENAI_DEFAULT_MODEL` if provided).
-3. Else if a saved `defaultId` resolves to a known entry → use it (last-used = default).
-4. Else if exactly one connection is stored → auto-pick it.
-5. Else → open the connections picker.
+#### Scenario: Decision order
 
-Auto-add (steps 1–2) SHALL mutate the in-memory store but SHALL NOT persist it until a successful connect, so a typo in the env URL doesn't accumulate ghost entries.
+- **WHEN** the entry connection is resolved
+- **THEN** the steps are tried in this order:
+  1. If `OPENCLAW_GATEWAY_URL` is set, find or auto-add a matching OpenClaw connection.
+  2. Else if `LUCINATE_OPENAI_BASE_URL` is set, find or auto-add a matching OpenAI connection (with `LUCINATE_OPENAI_DEFAULT_MODEL` if provided).
+  3. Else if a saved `defaultId` resolves to a known entry → use it (last-used = default).
+  4. Else if exactly one connection is stored → auto-pick it.
+  5. Else → open the connections picker.
 
 #### Scenario: Gateway env var wins
 
@@ -132,11 +132,7 @@ Auto-add (steps 1–2) SHALL mutate the in-memory store but SHALL NOT persist it
 
 ### Requirement: Connection lifecycle in managed mode
 
-The TUI SHALL own the connection lifecycle in managed mode (`AppOptions.Store != nil`):
-
-- A successful connect SHALL call `OnBackendChanged(backend)` so the app driver in `app/app.go` rewires the events pump and supervisor onto the new backend.
-- Picking a different connection mid-session (`/connections`, the picker action, or any other `showConnectionsMsg`) SHALL publish `nil` to the driver, which closes the active backend before binding to whatever the next pick produces.
-- The driver SHALL own Close — TUI code SHALL NOT close the backend itself once it's published.
+The TUI SHALL own the connection lifecycle in managed mode (`AppOptions.Store != nil`). A successful connect SHALL call `OnBackendChanged(backend)` so the app driver (`app/app.go`) rewires the events pump and supervisor. Picking a different connection mid-session (any `showConnectionsMsg`) SHALL publish `nil` to the driver, which closes the active backend before binding the next pick. The driver SHALL own Close — TUI code SHALL NOT close a published backend.
 
 #### Scenario: Successful connect rewires the driver
 
@@ -161,7 +157,7 @@ Legacy mode (`AppOptions.Backend != nil`, no `Store`) SHALL be for native-platfo
 
 ### Requirement: Capability negotiation via optional sub-interfaces
 
-`backend.Backend.Capabilities()` SHALL report a `Capabilities` struct (`internal/backend/backend.go`); the TUI SHALL type-assert against optional sub-interfaces (`StatusBackend`, `ExecBackend`, `CompactBackend`, `ThinkingBackend`, `UsageBackend`, `CronBackend`, `DeviceTokenAuth`, `APIKeyAuth`) at the relevant call sites. OpenClaw implements all of them. OpenAI implements `APIKeyAuth`, `CompactBackend` (the latter via a local summarisation pass — see the `backend-openai` spec), and `StatusBackend`. Hermes implements `APIKeyAuth` (gateway token), `StatusBackend`, `UsageBackend`, and `CompactBackend`. Backend-only commands the active connection doesn't support (`/think`, `/crons`, `!!` on OpenAI/Hermes; `/stats` on OpenAI) SHALL render a "not available on this connection" system message instead of erroring.
+`backend.Backend.Capabilities()` SHALL report a `Capabilities` struct; the TUI SHALL type-assert against optional sub-interfaces (`StatusBackend`, `ExecBackend`, `CompactBackend`, `ThinkingBackend`, `UsageBackend`, `CronBackend`, `DeviceTokenAuth`, `APIKeyAuth`) at call sites. Backend-only commands the connection doesn't support (`/think`, `/crons`, `!!` on OpenAI/Hermes; `/stats` on OpenAI) SHALL render a "not available on this connection" system message instead of erroring.
 
 #### Scenario: Unsupported command shows a system message
 
@@ -173,6 +169,16 @@ Legacy mode (`AppOptions.Backend != nil`, no `Store`) SHALL be for native-platfo
 
 - **GIVEN** an OpenClaw connection
 - **THEN** it implements all of `StatusBackend`, `ExecBackend`, `CompactBackend`, `ThinkingBackend`, `UsageBackend`, `CronBackend`, `DeviceTokenAuth` and `APIKeyAuth`
+
+#### Scenario: OpenAI implements a subset
+
+- **GIVEN** an OpenAI connection
+- **THEN** it implements `APIKeyAuth`, `CompactBackend` (via a local summarisation pass — see the `backend-openai` spec) and `StatusBackend`
+
+#### Scenario: Hermes implements a subset
+
+- **GIVEN** a Hermes connection
+- **THEN** it implements `APIKeyAuth` (gateway token), `StatusBackend`, `UsageBackend` and `CompactBackend`
 
 #### Scenario: Hermes supports usage and compact
 
@@ -206,19 +212,19 @@ The `Capabilities.AgentManagement` flag SHALL gate both the picker's "new agent"
 
 ### Requirement: Auth-recovery modals routed by the connecting view
 
-`Connect` errors SHALL be routed into modal sub-states by the connecting view (`internal/tui/connecting.go`):
-
-- `gateway token mismatch` → device-token modal: clear / reset identity / cancel. `ClearToken` and `ResetIdentity` come from `DeviceTokenAuth`.
-- `gateway token missing` → device-token text prompt; submission stores via `DeviceTokenAuth.StoreToken`.
-- `api key required` (HTTP 401/403 from any `/v1` request) → API-key text prompt; submission stores via `APIKeyAuth.StoreAPIKey`.
-
-The submission flow SHALL dispatch on `connectingModel.authNeed` rather than on Go interface assertion: the OpenClaw wrapper implements both `DeviceTokenAuth` and `APIKeyAuth`, so a naive type-switch would always pick the first arm. See `connecting.go` `case "enter":` for the dispatch.
+`Connect` errors SHALL be routed into modal sub-states by the connecting view (`internal/tui/connecting.go`): `gateway token mismatch` → device-token modal; `gateway token missing` → device-token text prompt; `api key required` → API-key text prompt. The submission flow SHALL dispatch on `connectingModel.authNeed` rather than on Go interface assertion.
 
 #### Scenario: Token mismatch opens the device-token modal
 
 - **GIVEN** `Connect` fails with `gateway token mismatch`
 - **WHEN** the connecting view routes it
 - **THEN** the device-token modal offers clear / reset identity / cancel, with `ClearToken` and `ResetIdentity` from `DeviceTokenAuth`
+
+#### Scenario: Token missing prompts and stores the token
+
+- **GIVEN** `Connect` fails with `gateway token missing`
+- **WHEN** the connecting view routes it
+- **THEN** a device-token text prompt is shown and submission stores via `DeviceTokenAuth.StoreToken`
 
 #### Scenario: API key required prompts and stores the key
 
@@ -232,13 +238,11 @@ The submission flow SHALL dispatch on `connectingModel.authNeed` rather than on 
 - **WHEN** a modal submission is handled
 - **THEN** it dispatches on `connectingModel.authNeed` rather than a Go interface assertion, so the correct arm is chosen
 
+> **Detail:** A naive type-switch would always pick the first arm because the OpenClaw wrapper satisfies both interfaces. See `connecting.go` `case "enter":` for the dispatch.
+
 ### Requirement: Secrets storage for API keys
 
-API keys SHALL live at `~/.lucinate/secrets/secrets.json` (mode 0600), keyed by connection ID. `config.GetAPIKey(connID)` and `config.SetAPIKey(connID, key)` SHALL be the public surface. `LUCINATE_OPENAI_API_KEY` SHALL fall back when no per-connection key is stored.
-
-The `secretAwareOpenAIBackend` and `secretAwareHermesBackend` shims in `app/factory.go` SHALL wrap their respective concrete backends so `StoreAPIKey` writes through to `~/.lucinate/secrets/secrets.json` during the auth-modal resolution path; the next launch SHALL reuse the key without re-prompting.
-
-A future enhancement is to back this with the OS keychain (Keychain on macOS, libsecret on Linux, Credential Manager on Windows) and fall back to the JSON file when no keychain is available — kept on disk for now to avoid platform-specific dependencies on first run.
+API keys SHALL live at `~/.lucinate/secrets/secrets.json` (mode 0600), keyed by connection ID. `config.GetAPIKey(connID)` and `config.SetAPIKey(connID, key)` SHALL be the public surface. `LUCINATE_OPENAI_API_KEY` SHALL fall back when no per-connection key is stored. The `secretAwareOpenAIBackend` and `secretAwareHermesBackend` shims (`app/factory.go`) SHALL make `StoreAPIKey` write through to that file during auth-modal resolution; the next launch SHALL reuse the key without re-prompting.
 
 #### Scenario: API key written with restricted permissions
 
@@ -257,9 +261,16 @@ A future enhancement is to back this with the OS keychain (Keychain on macOS, li
 - **WHEN** the app launches again
 - **THEN** the key is reused without re-prompting
 
+> **Detail:** A future enhancement is to back this with the OS keychain (Keychain on macOS, libsecret on Linux, Credential Manager on Windows) and fall back to the JSON file when no keychain is available — kept on disk for now to avoid platform-specific dependencies on first run.
+
 ### Requirement: Connections form presets and persisted types
 
-`internal/tui/connections.go` SHALL implement the picker. The form SHALL have a fixed type radio plus type-conditional fields. It SHALL offer four presets that map to three persisted types:
+`internal/tui/connections.go` SHALL implement the picker. The form SHALL have a fixed type radio plus type-conditional fields, offering four presets (OpenClaw, OpenAI, Ollama, Hermes) that map to three persisted types. Ollama SHALL be an opinionated OpenAI preset. Hermes SHALL be its own type and SHALL NOT carry a `/v1` path hint or a model field. Switching to any preset and back SHALL clear the prefill.
+
+#### Scenario: Preset to persisted type and fields
+
+- **WHEN** the user picks a preset
+- **THEN** the persisted type and fields are:
 
 | Preset   | Persisted Type | Fields                                                     |
 |----------|----------------|------------------------------------------------------------|
@@ -267,8 +278,6 @@ A future enhancement is to back this with the OS keychain (Keychain on macOS, li
 | OpenAI   | `openai`       | Type, Name, Base URL, Default model (optional)             |
 | Ollama   | `openai`       | Type, Name, Base URL, Default model (optional)             |
 | Hermes   | `hermes`       | Type, Name, Base URL                                       |
-
-Ollama SHALL be an opinionated OpenAI preset that pre-fills `Name = ollama` and `Base URL = http://localhost:11434/v1`. Hermes SHALL be its own type with a pre-filled `Base URL = http://localhost:9119` (the `hermes dashboard` gateway); it SHALL NOT carry a `/v1` path hint or a model field, because the Hermes profile pins its model server-side and the gateway token is supplied through the auth modal rather than a form field. Switching to any preset and back SHALL clear the prefill so the user isn't stranded with the wrong localhost URL in a gateway field.
 
 #### Scenario: Ollama preset pre-fills OpenAI-typed defaults
 
@@ -278,7 +287,9 @@ Ollama SHALL be an opinionated OpenAI preset that pre-fills `Name = ollama` and 
 #### Scenario: Hermes preset pre-fills the gateway URL without a model field
 
 - **WHEN** the user selects the Hermes preset
-- **THEN** the form pre-fills `Base URL = http://localhost:9119` with no `/v1` hint and no model field, and persists type `hermes`
+- **THEN** the form pre-fills `Base URL = http://localhost:9119` (the `hermes dashboard` gateway) with no `/v1` hint and no model field, and persists type `hermes`
+
+> **Detail:** Hermes has no model field because the Hermes profile pins its model server-side, and the gateway token is supplied through the auth modal rather than a form field.
 
 #### Scenario: Switching presets clears stale prefill
 
@@ -288,7 +299,7 @@ Ollama SHALL be an opinionated OpenAI preset that pre-fills `Name = ollama` and 
 
 ### Requirement: Type radio, focus behaviour, and immutable type on edit
 
-The type radio SHALL render vertically (one preset per line) so the list reflows cleanly on narrow terminals. ↑/↓ SHALL cycle the presets when the radio is focused; Tab SHALL move between fields. Edit forms SHALL drop the radio entirely (type is immutable post-create) and SHALL start focus on the name field. Edited connections SHALL show the persisted type as a dimmed read-only label — Ollama-created connections SHALL render as "OpenAI-compatible" on edit because the Ollama preset isn't distinguishable post-save.
+The type radio SHALL render vertically (one preset per line) so it reflows on narrow terminals. ↑/↓ SHALL cycle the presets when the radio is focused; Tab SHALL move between fields. Edit forms SHALL drop the radio (type is immutable post-create) and SHALL start focus on the name field. Edited connections SHALL show the persisted type as a dimmed read-only label; Ollama-created connections SHALL render as "OpenAI-compatible".
 
 #### Scenario: Navigating the create form
 
