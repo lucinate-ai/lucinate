@@ -618,7 +618,7 @@ func TestSend_ContextCancellationReturns(t *testing.T) {
 // A backend that never answers must not hold a scripted send forever: the
 // caller-supplied Timeout bounds the wait and returns a real error.
 func TestSend_TimeoutReturnsErrorWithoutAReply(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t)
 
 	fb := newSendFakeBackend()
 	fb.listResult = &protocol.AgentsListResult{
