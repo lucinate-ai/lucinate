@@ -3,7 +3,9 @@
 ## Purpose
 
 `lucinate send` is a non-TUI entry point that dispatches a single chat turn through a stored connection / agent / session and (by default) prints the assistant's first complete reply to stdout. It is the scripting surface alongside the interactive TUI, and it deliberately reuses the TUI's connection store, backend factory, and event channel so retry / auth / capability behaviour stays consistent across both modes. This spec covers the `app.Send` lifecycle, the default-session rule, detach semantics, the `ask` alias, the embedder seam, reply-text extraction, and the deliberate non-goals. The user-facing CLI shape is documented in the README's one-shot-mode section.
+
 ## Requirements
+
 ### Requirement: Send lifecycle pipeline
 
 `app.Send` (`app/send.go`) SHALL run an eight-step pipeline: resolve the connection, build the backend, connect, mark the connection as last-used, resolve the agent, default the session key, create or resume the session, then subscribe before send and dispatch. A missing connection SHALL be a clean error — the resolver MUST NOT fall through to the TUI-only entry-view decision tree (`config.ResolveEntryConnection`). A connect failure SHALL tear the backend back down before returning.
@@ -247,3 +249,34 @@ The shared wire-format parser SHALL live at `internal/backend/chatevent.go` as t
 
 > **Detail:** Scripts that need to bootstrap auth should run `lucinate` once interactively and let the TUI's auth flow seed the secrets store.
 
+### Requirement: The reply wait is bounded
+
+`send` and `ask` SHALL bound how long they wait for the assistant's reply, since a scripted caller
+cannot recover from a process that never returns. The bound SHALL be set with `--timeout`,
+default to ten minutes, and treat `0` as "wait forever". Exceeding it SHALL fail with an error
+naming the bound and SHALL NOT write a partial reply to the output stream.
+
+#### Scenario: A silent backend under the default bound
+
+- **GIVEN** `lucinate send` with no `--timeout`
+- **WHEN** the run is accepted and no reply event arrives within ten minutes
+- **THEN** `Send` returns an error naming the timeout
+- **AND** nothing is written to the output stream
+
+#### Scenario: Unbounded when asked
+
+- **GIVEN** `lucinate send --timeout 0`
+- **WHEN** the run is accepted
+- **THEN** no deadline is applied to the reply wait
+
+### Requirement: Signals cancel the run
+
+`SIGINT` and `SIGTERM` SHALL cancel the in-flight one-shot run through the backend's context
+rather than killing the process mid-write.
+
+#### Scenario: The user interrupts
+
+- **GIVEN** `Send` is waiting for a reply
+- **WHEN** the user sends `SIGINT`
+- **THEN** the backend's run is cancelled
+- **AND** `Send` returns the cancellation error rather than the process dying mid-write
