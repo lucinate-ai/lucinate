@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,31 +97,73 @@ func newIntegrationChatModel(t *testing.T, c *client.Client) *chatModel {
 	return &m
 }
 
-// execCmd runs a tea.Cmd and sends results to the channel. Handles tea.BatchMsg
-// by fanning out each sub-cmd sequentially (to avoid concurrent WebSocket writes).
-func execCmd(cmd tea.Cmd, results chan<- tea.Msg) {
+// cmdRunner runs tea.Cmds on their own goroutines, as Bubble Tea does, and
+// tracks them so the test can wait for every in-flight command before it
+// closes the gateway client. A command left running past the test (a history
+// refresh, say) would otherwise write to the WebSocket while Close sends the
+// close frame, which panics with "concurrent write to websocket connection".
+type cmdRunner struct {
+	wg      sync.WaitGroup
+	results chan tea.Msg
+	done    chan struct{}
+}
+
+func newCmdRunner() *cmdRunner {
+	return &cmdRunner{results: make(chan tea.Msg, 32), done: make(chan struct{})}
+}
+
+// exec runs cmd and delivers its result. A tea.BatchMsg is fanned out
+// sequentially, to avoid concurrent WebSocket writes within one command.
+func (r *cmdRunner) exec(cmd tea.Cmd) {
 	if cmd == nil {
 		return
 	}
+	r.wg.Add(1)
 	go func() {
+		defer r.wg.Done()
 		msg := cmd()
 		if msg == nil {
 			return
 		}
 		if batch, ok := msg.(tea.BatchMsg); ok {
-			// Run batch cmds sequentially to avoid concurrent WebSocket writes.
 			for _, sub := range batch {
 				if sub == nil {
 					continue
 				}
 				if subMsg := sub(); subMsg != nil {
-					results <- subMsg
+					r.deliver(subMsg)
 				}
 			}
 			return
 		}
-		results <- msg
+		r.deliver(msg)
 	}()
+}
+
+// deliver hands a result to the test loop, or drops it once the test has
+// stopped reading, so a finished test never leaves a goroutine blocked.
+func (r *cmdRunner) deliver(msg tea.Msg) {
+	select {
+	case r.results <- msg:
+	case <-r.done:
+	}
+}
+
+// stop waits for every in-flight command. Defer it after the client's Close
+// so it runs first.
+func (r *cmdRunner) stop(t *testing.T, timeout time.Duration) {
+	t.Helper()
+	close(r.done)
+	finished := make(chan struct{})
+	go func() {
+		r.wg.Wait()
+		close(finished)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(timeout):
+		t.Errorf("commands still running %s after the test finished", timeout)
+	}
 }
 
 // TestQueueOrdering_Integration verifies that queued messages are delivered
@@ -132,6 +175,10 @@ func execCmd(cmd tea.Cmd, results chan<- tea.Msg) {
 func TestQueueOrdering_Integration(t *testing.T) {
 	c := connectTestClient(t)
 	defer c.Close()
+	// Deferred after Close, so it runs first: no command may still be writing
+	// to the socket when the client closes it.
+	runner := newCmdRunner()
+	defer runner.stop(t, 90*time.Second)
 	m := newIntegrationChatModel(t, c)
 
 	// Send the first message — this sets m.sending = true.
@@ -140,8 +187,7 @@ func TestQueueOrdering_Integration(t *testing.T) {
 	m.sending = true
 	t.Log(">>> sending initial instruction")
 
-	cmdCh := make(chan tea.Msg, 32)
-	execCmd(m.sendMessage(firstMsg), cmdCh)
+	runner.exec(m.sendMessage(firstMsg))
 
 	// Queue messages while the first is in-flight.
 	m.pendingMessages = []string{"1", "2", "3"}
@@ -161,9 +207,9 @@ func TestQueueOrdering_Integration(t *testing.T) {
 		case ev := <-c.Events():
 			logTestEvent(t, ev)
 			cmd := m.handleEvent(ev)
-			execCmd(cmd, cmdCh)
+			runner.exec(cmd)
 
-		case msg := <-cmdCh:
+		case msg := <-runner.results:
 			switch msg := msg.(type) {
 			case chatSentMsg:
 				if msg.err != nil {
