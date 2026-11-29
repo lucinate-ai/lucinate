@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.26.0] - 2026-11-29
+### Added
+- feat(hermes): answer approval and clarify asks from the chat
+- feat(hermes): list the gateway's profiles as agents and switch models
+- feat(rooms): Hermes hosted rooms in the TUI and CLI
+- feat(sessions): show where a session came from
+- feat(tui): readable lists, honest keys and one cursor at 80x24
+
+### Changed
+- build(ci): run the race detector and full OpenClaw suite, gate releases on tests
+- build(deps): bump charm.land/bubbles/v2 from 2.1.1 to 2.2.1
+- build(deps): bump charm.land/bubbles/v2 from 2.2.1 to 2.2.2
+- build(deps): bump charm.land/bubbletea/v2 from 2.0.10 to 2.1.0
+- build(deps): bump charm.land/bubbletea/v2 from 2.0.8 to 2.0.9
+- build(deps): bump charm.land/bubbletea/v2 from 2.0.9 to 2.0.10
+- build(deps): bump charm.land/bubbletea/v2 from 2.1.0 to 2.1.1
+- build(deps): bump charm.land/bubbletea/v2 from 2.1.2 to 2.1.3
+- build(deps): bump charm.land/lipgloss/v2 from 2.0.5 to 2.0.6
+- build(deps): bump github.com/charmbracelet/x/ansi
+- build(deps): bump github.com/olekukonko/tablewriter from 1.1.4 to 1.1.5
+- build(deps): bump golang.org/x/mod from 0.39.0 to 0.40.0
+- build(deps): bump golang.org/x/mod from 0.40.0 to 0.41.0 in the golang group
+- build(deps): bump golang.org/x/mod from 0.41.0 to 0.42.0 in the golang group
+- build(deps): bump golang.org/x/mod in the golang group
+- build(integration): run the Hermes echo model as a compose sidecar
+- chore(deps): bump charm.land/bubbletea/v2 from 2.1.1 to 2.1.2
+- chore(deps): bump charm.land/lipgloss/v2 from 2.0.6 to 2.1.0
+- chore(deps): bump charm.land/lipgloss/v2 from 2.1.0 to 2.1.1
+- chore(deps): bump golang.org/x/mod from 0.42.0 to 0.43.0 in the golang group
+- chore(openspec): migrate to openspec v2.2.0
+- chore(openspec): remove the strict-spec-compliance change
+- docs(openspec): pass strict spec validation on all 19 specs
+- docs: describe the Hermes dashboard gateway and the pinned openclaw-go fork
+- test: isolate test homes and fix two flaky TUI tests
+
+### Fixed
+- fix(install): verify downloads against the release checksums
+- fix(openai): fail visibly on non-stream replies and bound silent waits
+- fix(test): wait for in-flight commands before closing the OpenClaw client
+- fix(tui): accept agent-qualified session keys in chat events
+- fix(tui): retry agent list sync after create/delete with spinner feedback
+
 ## [1.25.0] - 2026-08-03
 ### Added
 - feat(tui): open the model picker from bare /model (#191)
