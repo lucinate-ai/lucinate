@@ -85,6 +85,51 @@ func TestCronsLoadedMsg_Error(t *testing.T) {
 	}
 }
 
+func TestCronsKey_A_Toggle_KeepsNameOrder(t *testing.T) {
+	// The agent-filter toggle re-applies applyFilter; the rendered order
+	// must stay alphabetical by display name across the toggle. Fixtures
+	// carry distinct next-run times in non-alphabetical order so a
+	// temporal sort would produce a different order.
+	m, _ := newTestCronsModel(t)
+	m, _ = m.Update(cronsLoadedMsg{jobs: []protocol.CronJob{
+		{ID: "job-1", Name: "B zulu", AgentID: "agent-1", Enabled: true,
+			State:    protocol.CronJobState{NextRunAtMs: int64Ptr(3_000)},
+			Schedule: protocol.CronSchedule{Kind: "cron", Expr: "0 6 * * *"},
+			Payload:  protocol.CronPayload{Kind: "agentTurn", Text: "B."}},
+		{ID: "job-2", Name: "A alpha", AgentID: "agent-2", Enabled: true,
+			State:    protocol.CronJobState{NextRunAtMs: int64Ptr(1_000)},
+			Schedule: protocol.CronSchedule{Kind: "cron", Expr: "0 12 * * *"},
+			Payload:  protocol.CronPayload{Kind: "agentTurn", Text: "A."}},
+		{ID: "job-3", Name: "M mid", AgentID: "agent-1", Enabled: true,
+			State:    protocol.CronJobState{NextRunAtMs: int64Ptr(2_000)},
+			Schedule: protocol.CronSchedule{Kind: "cron", Expr: "*/5 * * * *"},
+			Payload:  protocol.CronPayload{Kind: "agentTurn", Text: "M."}},
+	}})
+
+	names := func() []string {
+		items := m.list.Items()
+		out := make([]string, len(items))
+		for i, item := range items {
+			out[i] = item.(cronItem).job.Name
+		}
+		return out
+	}
+
+	if got := names(); strings.Join(got, ",") != "B zulu,M mid" {
+		t.Errorf("expected name order after load, got %v", got)
+	}
+
+	m, _ = m.handleListKey(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	if got := names(); strings.Join(got, ",") != "A alpha,B zulu,M mid" {
+		t.Errorf("expected name order after toggling all agents, got %v", got)
+	}
+
+	m, _ = m.handleListKey(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	if got := names(); strings.Join(got, ",") != "B zulu,M mid" {
+		t.Errorf("expected name order after toggling back, got %v", got)
+	}
+}
+
 func TestCronsKey_A_TogglesAllAgentsFilter(t *testing.T) {
 	m, _ := newTestCronsModel(t)
 	m, _ = m.Update(cronsLoadedMsg{jobs: sampleJobs()})
@@ -99,6 +144,61 @@ func TestCronsKey_A_TogglesAllAgentsFilter(t *testing.T) {
 	if got := len(m.list.Items()); got != 1 {
 		t.Errorf("expected back to 1 item after toggling off, got %d", got)
 	}
+}
+func TestCronsList_SortedAlphabeticallyByName(t *testing.T) {
+	// The list must render jobs alphabetically by name, and loadJobs must
+	// ask the backend for that ordering. Fixtures carry distinct next-run
+	// times in deliberately non-alphabetical order, so a temporal sort
+	// (either server- or client-side) would produce a different order.
+	nextRun := map[string]*int64{
+		"a": int64Ptr(3_000),
+		"m": int64Ptr(1_000),
+		"z": int64Ptr(2_000),
+	}
+	m, fake := newTestCronsModel(t)
+	fake.cronJobs = []protocol.CronJob{
+		{ID: "z", Name: "Z backup", AgentID: "agent-1", Enabled: true,
+			State:    protocol.CronJobState{NextRunAtMs: nextRun["z"]},
+			Schedule: protocol.CronSchedule{Kind: "cron", Expr: "0 6 * * *"},
+			Payload:  protocol.CronPayload{Kind: "agentTurn", Text: "Backup."}},
+		{ID: "a", Name: "A health check", AgentID: "agent-1", Enabled: true,
+			State:    protocol.CronJobState{NextRunAtMs: nextRun["a"]},
+			Schedule: protocol.CronSchedule{Kind: "cron", Expr: "*/5 * * * *"},
+			Payload:  protocol.CronPayload{Kind: "agentTurn", Text: "Check."}},
+		{ID: "m", Name: "M midday report", AgentID: "agent-1", Enabled: true,
+			State:    protocol.CronJobState{NextRunAtMs: nextRun["m"]},
+			Schedule: protocol.CronSchedule{Kind: "cron", Expr: "0 12 * * *"},
+			Payload:  protocol.CronPayload{Kind: "agentTurn", Text: "Report."}},
+	}
+	// Init fires loadJobs, which calls CronsList(SortBy: "name", ...).
+	cmd := m.Init()
+	msg := cmd()
+	loaded, ok := msg.(cronsLoadedMsg)
+	if !ok {
+		t.Fatalf("expected cronsLoadedMsg, got %T", msg)
+	}
+	m, _ = m.Update(loaded)
+
+	// The TUI must ask for name order.
+	if got := fake.lastCronsListParams.SortBy; got != "name" {
+		t.Errorf("expected CronsList to request SortBy=\"name\", got %q", got)
+	}
+
+	items := m.list.Items()
+	if got := len(items); got != 3 {
+		t.Fatalf("expected 3 items, got %d", got)
+	}
+	names := make([]string, len(items))
+	for i, item := range items {
+		names[i] = item.(cronItem).job.Name
+	}
+	if names[0] != "A health check" || names[1] != "M midday report" || names[2] != "Z backup" {
+		t.Errorf("expected alphabetical order, got %v", names)
+	}
+}
+
+func int64Ptr(v int64) *int64 {
+	return &v
 }
 
 func TestCronsKey_Enter_FreezesUntilRunsLoad(t *testing.T) {

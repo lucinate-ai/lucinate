@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"sort"
 
 	"github.com/a3tai/openclaw-go/protocol"
 
@@ -59,18 +60,21 @@ type fakeBackend struct {
 
 	// Cron RPC seams — tests pre-seed jobs / runs / errors and read
 	// back the recorded calls through these fields.
-	cronJobs          []protocol.CronJob
-	cronRuns          []protocol.CronRunLogEntry
-	cronListErr       error
-	cronRunsErr       error
-	cronRunErr        error
-	lastCronAdd       *protocol.CronAddParams
-	lastCronUpdate    *protocol.CronUpdateParams
-	lastCronUpdateRaw map[string]any
-	lastCronUpdateID  string
-	lastCronRunID     string
-	lastCronRunForce  bool
-	cronRemoved       []string
+	cronJobs []protocol.CronJob
+	// lastCronsListParams records the CronsList params of the most recent
+	// call so tests can assert what the TUI requested.
+	lastCronsListParams protocol.CronListParams
+	cronRuns            []protocol.CronRunLogEntry
+	cronListErr         error
+	cronRunsErr         error
+	cronRunErr          error
+	lastCronAdd         *protocol.CronAddParams
+	lastCronUpdate      *protocol.CronUpdateParams
+	lastCronUpdateRaw   map[string]any
+	lastCronUpdateID    string
+	lastCronRunID       string
+	lastCronRunForce    bool
+	cronRemoved         []string
 
 	// statusHook overrides the default /status payload so tests can
 	// inject backend-specific shapes (gateway block, history, thread).
@@ -240,7 +244,18 @@ func (f *fakeBackend) CronsList(ctx context.Context, params protocol.CronListPar
 	if f.cronListErr != nil {
 		return nil, f.cronListErr
 	}
-	return &protocol.CronListResult{Jobs: f.cronJobs, Total: len(f.cronJobs)}, nil
+	f.lastCronsListParams = params
+	jobs := make([]protocol.CronJob, len(f.cronJobs))
+	copy(jobs, f.cronJobs)
+	if params.SortBy == "name" {
+		sort.SliceStable(jobs, func(i, j int) bool {
+			if params.SortDir == "desc" {
+				return displayJobName(jobs[i]) > displayJobName(jobs[j])
+			}
+			return displayJobName(jobs[i]) < displayJobName(jobs[j])
+		})
+	}
+	return &protocol.CronListResult{Jobs: jobs, Total: len(jobs)}, nil
 }
 
 func (f *fakeBackend) CronRuns(ctx context.Context, params protocol.CronRunsParams) (*protocol.CronRunsResult, error) {
