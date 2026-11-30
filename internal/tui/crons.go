@@ -360,7 +360,7 @@ func (m cronsModel) loadJobs() tea.Cmd {
 	return func() tea.Msg {
 		result, err := cron.CronsList(context.Background(), protocol.CronListParams{
 			Enabled: "all",
-			SortBy:  "nextRunAtMs",
+			SortBy:  "name",
 			SortDir: "asc",
 		})
 		if err != nil {
@@ -406,17 +406,7 @@ func (m *cronsModel) applyFilter() {
 		filtered = append(filtered, j)
 	}
 	sort.SliceStable(filtered, func(i, j int) bool {
-		ai, bj := filtered[i].State.NextRunAtMs, filtered[j].State.NextRunAtMs
-		switch {
-		case ai != nil && bj != nil:
-			return *ai < *bj
-		case ai != nil:
-			return true
-		case bj != nil:
-			return false
-		default:
-			return filtered[i].Name < filtered[j].Name
-		}
+		return displayJobName(filtered[i]) < displayJobName(filtered[j])
 	})
 	items := make([]list.Item, len(filtered))
 	for i, j := range filtered {

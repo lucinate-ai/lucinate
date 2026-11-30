@@ -3,7 +3,9 @@
 ## Purpose
 
 Provide an in-TUI browser (`internal/tui/crons.go`) that lets users list, inspect, run, edit, create, and delete the gateway's scheduled jobs without leaving lucinate. Cron is gateway-side scheduling, not a lucinate concept — only backends that implement `backend.CronBackend` expose the view. This spec covers the two entry points, the capability surface, the four substates (list, detail, form, confirm-delete), the transcript view, raw-patch edit semantics, payload field mapping, the duplicate flow, and what is deliberately out of scope.
+
 ## Requirements
+
 ### Requirement: Cron browser availability gated on CronBackend
 
 The cron browser SHALL only be exposed for backends that implement `backend.CronBackend`, because cron is gateway-side scheduling rather than a lucinate concept. Capability SHALL also be reported as `Capabilities.Cron` so embedders can hide the entry up-front.
@@ -109,12 +111,21 @@ The agent picker SHALL offer a `k: View crons` action (`internal/tui/select.go`)
 
 ### Requirement: List substate loads and renders jobs with local filtering
 
-The list SHALL load on `Init()` via `loadJobs()`, which calls `CronsList(Enabled: "all", SortBy: "nextRunAtMs", SortDir: "asc")`. The full slice SHALL be cached so the agent-filter toggle (`a`) re-applies locally without a round-trip. Each row SHALL render a name line and a chip line. The list SHALL bind: `enter` opens detail; `r` refreshes; `n` opens the create form; `d` starts the duplicate flow; `esc` emits `goBackFromCronsMsg{}` to return to the opening view (chat or the agent picker).
+The list SHALL load on `Init()` via `loadJobs()`, which calls `CronsList(Enabled: "all", SortBy: "name", SortDir: "asc")`. The full slice SHALL be cached so the agent-filter toggle (`a`) re-applies locally without a round-trip. Each row SHALL render a name line and a chip line. The list SHALL bind: `enter` opens detail; `r` refreshes; `n` opens the create form; `d` starts the duplicate flow; `esc` emits `goBackFromCronsMsg{}` to return to the opening view (chat or the agent picker).
+
+The list SHALL render the cached slice in ascending order of display name (the job's name, falling back to its ID when the name is empty), re-applied by `applyFilter()` on every load and on the agent-filter toggle.
 
 #### Scenario: Initial load and sort
 
 - **WHEN** the list substate initialises via `Init()`
-- **THEN** `loadJobs()` calls `CronsList(Enabled: "all", SortBy: "nextRunAtMs", SortDir: "asc")` and caches the full slice on the model
+- **THEN** `loadJobs()` calls `CronsList(Enabled: "all", SortBy: "name", SortDir: "asc")` and caches the full slice on the model
+- **AND** the rendered list is sorted ascending by display name, not by next-run time
+
+#### Scenario: Agent-filter toggle re-applies name order
+
+- **GIVEN** the list is sorted by display name
+- **WHEN** the user presses `a` to toggle the agent filter
+- **THEN** the re-filtered list is still sorted by display name
 
 #### Scenario: Agent-filter toggle applies locally
 
@@ -336,4 +347,3 @@ In the cron form, Tab/Shift+Tab SHALL navigate fields. Space SHALL toggle the cy
 
 - **WHEN** the user interacts with the form
 - **THEN** Tab/Shift+Tab navigate fields, Space toggles the cycle/checkbox controls (`scheduleKind`, `sessionTarget`, `wakeMode`, `deliveryMode`, `enabled`), Enter inside the payload `textarea` inserts a newline, Ctrl+S or Alt+Enter saves from anywhere, and Esc cancels back to the opening substate
-
