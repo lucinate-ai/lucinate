@@ -111,7 +111,7 @@ The agent picker SHALL offer a `k: View crons` action (`internal/tui/select.go`)
 
 ### Requirement: List substate loads and renders jobs with local filtering
 
-The list SHALL load on `Init()` via `loadJobs()`, which calls `CronsList(Enabled: "all", SortBy: "name", SortDir: "asc")`. The full slice SHALL be cached so the agent-filter toggle (`a`) re-applies locally without a round-trip. Each row SHALL render a name line and a chip line. The list SHALL bind: `enter` opens detail; `r` refreshes; `n` opens the create form; `d` starts the duplicate flow; `esc` emits `goBackFromCronsMsg{}` to return to the opening view (chat or the agent picker).
+The list SHALL load on `Init()` via `loadJobs()`, which calls `CronsList(Enabled: "all", SortBy: "name", SortDir: "asc")`. The full slice SHALL be cached so the agent-filter toggle (`a`) re-applies locally without a round-trip. Each row SHALL render a name line and a chip line.
 
 The list SHALL render the cached slice in ascending order of display name (the job's name, falling back to its ID when the name is empty), re-applied by `applyFilter()` on every load and on the agent-filter toggle.
 

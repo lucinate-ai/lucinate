@@ -84,8 +84,8 @@ The `openspec-*` agent skills are installed under `.claude/skills/`. Useful CLI:
 `openspec list [--specs]`, `openspec show <item>`, `openspec validate --specs [--strict]`,
 `openspec archive <id>`. OpenSpec is brownfield-first: write specs for what you are changing —
 don't back-fill specs for untouched code. The pinned version lives in `.openspec-version`;
-CI validates specs with that exact version on every push, with `--strict` enforcement on
-`main`.
+CI validates specs with that exact version, using `--strict`, on pull requests to `main`
+and on pushes to `main`.
 
 Only a genuinely self-contained fix — a typo, a one-line behaviour tweak with its test — may
 update the spec directly (and the doc if the reasoning changed), skipping the change ceremony.
