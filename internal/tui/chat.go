@@ -2069,7 +2069,17 @@ func (m chatModel) View() string {
 		} else if m.hideInput {
 			help = helpStyle.Render(" /help: commands")
 		} else {
-			helpText := " enter: send | alt+enter: newline | esc: back | /help: commands"
+			// The esc hint names what esc does right now, in the same
+			// priority order as the key handler: cancel whatever is in
+			// flight (a pending confirm, an active routine, a turn in
+			// progress), or step back when nothing is. A static "back"
+			// told users mid-turn that esc would leave the chat — it
+			// would not; it cancels the turn.
+			escAction := "back"
+			if m.pendingNavConfirm != nil || m.activeRoutine != nil || m.sending {
+				escAction = "cancel"
+			}
+			helpText := fmt.Sprintf(" enter: send | alt+enter: newline | esc: %s | /help: commands", escAction)
 			if n := len(m.pendingMessages); n > 0 {
 				helpText += fmt.Sprintf(" | %d queued (up: edit last)", n)
 			}
