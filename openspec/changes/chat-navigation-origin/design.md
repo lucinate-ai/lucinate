@@ -45,9 +45,10 @@ See `proposal.md` — Why. Current state that shapes the approach:
    stack of view states — rejected as over-engineering for three origins and a source of dead
    entries when a chat model is replaced.
 
-2. **`goBackMsg` navigates to the origin.** The handler sets `state = chatOrigin` instead of
-   hard-coding `viewSelect`. The gating that warns about queued messages and routines stays in
-   the chat model's Esc handler, unchanged.
+2. **A dedicated `goBackFromChatMsg` navigates to the origin.** `goBackMsg` is shared with
+   `/agents`, which must always reach the picker, so the chat's Esc emits a new
+   `goBackFromChatMsg` whose handler sets `state = chatOrigin`. `goBackMsg` is unchanged. The
+   gating that warns about queued messages and routines stays in the chat model's Esc handler.
 
 3. **Loop guard in the sessions browser.** `goBackFromSessionsMsg` returns to the picker when
    `chatOrigin == viewSessions`, and to the chat otherwise. Rationale: once the user selects a

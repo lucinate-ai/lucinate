@@ -194,6 +194,7 @@ type chatModel struct {
 	connState          ConnStateMsg
 	hideInput          bool   // when true, the textarea + help line are not rendered; the textarea model still receives input bytes
 	transcript         bool   // true when the model is rendering a cron run-log transcript: read-only, esc returns to the cron detail view that opened it
+	backLabel          string // names the view esc returns to in the navigation-confirm prompt; empty means the agent picker ("Switching agents")
 	terminalFocused    bool   // tracks tea.FocusMsg/BlurMsg so the completion bell only rings when the user is looking elsewhere
 	updateLatest       string // populated by AppModel when the startup check finds a newer release; rendered as a header badge
 	activeRoutine      *activeRoutine
@@ -1086,10 +1087,14 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 				return m, func() tea.Msg { return goBackFromCronTranscriptMsg{} }
 			}
 			// Nothing in flight: esc means "back", the same promise every
-			// other screen keeps (pickers, forms). Before this it
-			// was a dead key on the one screen the user lives in, and the
-			// footer never said how to leave.
-			return m, m.gateNavigation("Switching agents", true, func() tea.Msg { return goBackMsg{} })
+			// other screen keeps (pickers, forms). It steps back to the
+			// view this chat was opened from — picker, sessions browser,
+			// or crons list — not always the picker.
+			label := m.backLabel
+			if label == "" {
+				label = "Switching agents"
+			}
+			return m, m.gateNavigation(label, true, func() tea.Msg { return goBackFromChatMsg{} })
 		case "tab":
 			if ctx, ok := m.completionAtCursor(); ok {
 				m.handleCompletionTab(ctx)
