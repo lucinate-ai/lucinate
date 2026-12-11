@@ -21,6 +21,23 @@ navigated-away-and-back race can't apply a stale snapshot. And the renderer stil
 displayed percentage at 999% regardless — a runaway numerator never widens the header past three
 digits.
 
+## The cost estimate is opt-in
+
+The `$x.xx` cumulative cost figure in the header's right-hand block is hidden by default and
+re-enabled with the "Show cost estimate in chat header" row in `/settings`
+(`prefs.ShowCostEstimate`). Three decisions worth remembering:
+
+- **Plain `bool`, not `*bool`.** `CheckForUpdates` needs a pointer because its safe default is
+  *on* and an old config must keep it on. Here the safe default is *off* — the zero value — so a
+  `config.json` that predates the field unmarshals to "disabled" with no migration and no
+  normalisation in `LoadPreferences()`.
+- **`loadStats()` still fetches unconditionally.** The snapshot also feeds the `/stats` table and
+  the header's token/cache numbers. Gating the fetch on the setting would make enabling it show
+  `$0.00` until the next turn, coupling a display toggle to network behaviour.
+- **The degrade variants lose the cost segment too.** With the setting off the variants become
+  `tokens: 65k/1.0m (7%)` → `65k/1.0m 7%` → `7%`. `fitHeaderTitle()` is untouched — it already
+  picks the widest fitting variant, so the conditional is built into the variant list.
+
 ## Mid-turn history resync: why the merge is not a wholesale replacement
 
 After a turn finalises, the chat view fetches `chat.history` and merges it into `m.messages`. The

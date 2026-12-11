@@ -166,6 +166,46 @@ func TestSaveAndLoad_UpdateCheckFields(t *testing.T) {
 	}
 }
 
+func TestLoadPreferences_MissingShowCostEstimate(t *testing.T) {
+	dir := t.TempDir()
+	testutil.SetHome(t, dir)
+
+	configDir := filepath.Join(dir, ".lucinate")
+	if err := os.MkdirAll(configDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Older config: lacks showCostEstimate entirely. The cost estimate
+	// is opt-in, so the plain bool unmarshalling to false is exactly
+	// the desired default — no migration needed.
+	if err := os.WriteFile(filepath.Join(configDir, "config.json"), []byte(`{"completionBell":true,"historyLimit":50}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := LoadPreferences()
+	if loaded.ShowCostEstimate {
+		t.Error("expected ShowCostEstimate to default to false for old config")
+	}
+}
+
+func TestSaveAndLoad_ShowCostEstimate(t *testing.T) {
+	dir := t.TempDir()
+	testutil.SetHome(t, dir)
+
+	p := DefaultPreferences()
+	if p.ShowCostEstimate {
+		t.Error("expected ShowCostEstimate to default to false")
+	}
+	p.ShowCostEstimate = true
+	if err := SavePreferences(p); err != nil {
+		t.Fatalf("SavePreferences: %v", err)
+	}
+
+	loaded := LoadPreferences()
+	if !loaded.ShowCostEstimate {
+		t.Error("expected ShowCostEstimate to round-trip as true")
+	}
+}
+
 func TestNormalizeHexColor(t *testing.T) {
 	cases := []struct {
 		in   string

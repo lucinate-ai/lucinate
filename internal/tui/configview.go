@@ -47,6 +47,7 @@ func newConfigModel(prefs config.Preferences, hideHints bool) configModel {
 		items: []configItem{
 			{label: "Completion notification (terminal bell)", key: "completionBell", kind: configItemBool, checked: prefs.CompletionBell},
 			{label: "Check for updates on startup", key: "checkForUpdates", kind: configItemBool, checked: prefs.UpdateChecksEnabled()},
+			{label: "Show cost estimate in chat header", key: "showCostEstimate", kind: configItemBool, checked: prefs.ShowCostEstimate},
 			{label: "History limit (messages loaded per session)", key: "historyLimit", kind: configItemInt, value: prefs.HistoryLimit, min: 10, max: 500, step: 10},
 			{label: "Connect timeout (seconds, increase for slow backends)", key: "connectTimeoutSeconds", kind: configItemInt, value: prefs.ConnectTimeoutSeconds, min: 5, max: 300, step: 5},
 			{label: "Ask command defaults…", key: "askDefaults", kind: configItemAction},
@@ -157,6 +158,8 @@ func (m *configModel) applyToPrefs() {
 		case "checkForUpdates":
 			v := item.checked
 			m.prefs.CheckForUpdates = &v
+		case "showCostEstimate":
+			m.prefs.ShowCostEstimate = item.checked
 		case "historyLimit":
 			m.prefs.HistoryLimit = item.value
 		case "connectTimeoutSeconds":
