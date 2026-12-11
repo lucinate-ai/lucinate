@@ -625,8 +625,16 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 
 	case goBackFromChatMsg:
 		// Esc with nothing in flight steps back to where the chat was
-		// opened from — picker, sessions browser, or crons list.
-		m.state = m.chatOrigin
+		// opened from — picker, sessions browser, or crons list. An unset
+		// or unexpected origin falls back to the picker rather than the
+		// viewState zero value (viewConnections).
+		dest := m.chatOrigin
+		switch dest {
+		case viewSelect, viewSessions, viewCrons:
+		default:
+			dest = viewSelect
+		}
+		m.state = dest
 		if m.state == viewSelect {
 			// Same picker-rooms refresh as goBackMsg.
 			m.selectModel.roomCount = m.roomsModel.liveRoomCount()

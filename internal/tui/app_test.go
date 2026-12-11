@@ -170,6 +170,18 @@ func TestAppModel_ChatBackStepsToOrigin(t *testing.T) {
 	}
 }
 
+// TestAppModel_ChatBackUnsetOriginFallsBackToPicker: an origin that was
+// never set (or is unexpected) must never strand the user on the
+// viewState zero value (the connections screen).
+func TestAppModel_ChatBackUnsetOriginFallsBackToPicker(t *testing.T) {
+	m := AppModel{state: viewChat}
+	m.selectModel = newSelectModel(nil, false, false, nil, false, "")
+	back, _ := m.Update(goBackFromChatMsg{})
+	if app := back.(AppModel); app.state != viewSelect {
+		t.Fatalf("state = %v, want the viewSelect fallback", app.state)
+	}
+}
+
 // TestAppModel_SessionsBackAvoidsBounce: the sessions browser returns
 // to the chat that opened it while that chat is current; once a session
 // was selected from the browser, Esc goes to the picker instead so the
