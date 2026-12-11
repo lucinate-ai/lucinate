@@ -26,7 +26,12 @@ const DefaultConnectTimeoutSeconds = 15
 // "enabled" — anything else would silently disable update checks
 // for every existing user. Read it through UpdateChecksEnabled.
 type Preferences struct {
-	CompletionBell        bool   `json:"completionBell"`
+	CompletionBell bool `json:"completionBell"`
+	// ShowCostEstimate opts the chat header's cumulative cost figure
+	// back in. Unlike CheckForUpdates it is a plain bool: the desired
+	// default is OFF, which is the zero value, so a config.json that
+	// predates the field unmarshals to "disabled" with no migration.
+	ShowCostEstimate      bool   `json:"showCostEstimate,omitempty"`
 	HistoryLimit          int    `json:"historyLimit"`
 	ConnectTimeoutSeconds int    `json:"connectTimeoutSeconds"`
 	CheckForUpdates       *bool  `json:"checkForUpdates,omitempty"`

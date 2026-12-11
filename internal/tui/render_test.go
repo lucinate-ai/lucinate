@@ -936,6 +936,7 @@ func TestChatHeader_DegradesTokenBlockInsteadOfDroppingIt(t *testing.T) {
 		contextWindow: 200_000,
 		promptTokens:  12_000,
 		stats:         &sessionStats{totalCost: 0.42},
+		prefs:         config.Preferences{ShowCostEstimate: true},
 	}
 
 	full := ansi.Strip(m.headerView())
@@ -970,5 +971,59 @@ func TestChatHeader_DegradesTokenBlockInsteadOfDroppingIt(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(tiny), "6%") {
 		t.Errorf("token percentage was dropped even though it fits, got %q", ansi.Strip(tiny))
+	}
+}
+
+// The cost estimate is opt-in: with the preference off (the default) the
+// right-hand block keeps the token counts and percentage, but no $ figure
+// appears in any of the degrade variants.
+func TestChatHeader_CostEstimateHiddenByDefault(t *testing.T) {
+	m := chatModel{
+		width:         120,
+		agentName:     "scout",
+		contextWindow: 200_000,
+		promptTokens:  12_000,
+		stats:         &sessionStats{totalCost: 0.42},
+	}
+
+	full := ansi.Strip(m.headerView())
+	if !strings.Contains(full, "tokens:") || !strings.Contains(full, "6%") {
+		t.Fatalf("header should keep the token block, got %q", full)
+	}
+	if strings.Contains(full, "$") {
+		t.Errorf("cost figure should be hidden by default, got %q", full)
+	}
+
+	m.width = 40
+	compact := ansi.Strip(m.headerView())
+	if strings.Contains(compact, "$") {
+		t.Errorf("compact form should not carry the cost, got %q", compact)
+	}
+	if !strings.Contains(compact, "12k/200k") {
+		t.Errorf("compact form lost the numbers, got %q", compact)
+	}
+}
+
+// The token+cache fallback layout (no context window known yet) hides the
+// cost by default and keeps it when the preference is enabled.
+func TestChatHeader_FallbackLayoutRespectsCostSetting(t *testing.T) {
+	m := chatModel{
+		width:     120,
+		agentName: "scout",
+		stats:     &sessionStats{inputTokens: 1000, outputTokens: 500, cacheRead: 2300, totalCost: 0.42},
+	}
+
+	hidden := ansi.Strip(m.headerView())
+	if strings.Contains(hidden, "$") {
+		t.Errorf("fallback layout should hide the cost by default, got %q", hidden)
+	}
+	if !strings.Contains(hidden, "cached") {
+		t.Errorf("fallback layout should keep the token block, got %q", hidden)
+	}
+
+	m.prefs = config.Preferences{ShowCostEstimate: true}
+	shown := ansi.Strip(m.headerView())
+	if !strings.Contains(shown, "$0.42") {
+		t.Errorf("fallback layout should show the cost when enabled, got %q", shown)
 	}
 }
