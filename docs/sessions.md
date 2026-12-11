@@ -82,6 +82,14 @@ handler *after* the scrollback has rendered, so the launch message appears after
 history — matching what a human typing the same message would see, rather than jumping ahead of
 it.
 
+## Why back from the browser is origin-aware
+
+Esc in the session browser returns to the chat that opened it — but only while that chat is
+still the active one. Selecting a session replaces the chat model, so the chat that opened the
+browser is gone; returning to the *current* chat instead would bounce the user between chat and
+browser on every Esc. When the active chat originated from the browser, Esc falls back to the
+agent picker — the nearest stable ancestor — and the chat's own Esc returns to the browser.
+
 ## The source tag names where a session came from
 
 Hermes's `session.list` rows carry a `source` (for example `bot_room`, `cron`, `cli`, `tui`), and

@@ -395,6 +395,45 @@ func TestChatModel_NoInitialMessage_NoDrain(t *testing.T) {
 	}
 }
 
+// TestChatBackConfirmNamesDestination pins the navigation-confirm
+// prompt to the chat's origin: the user must be told where Esc is
+// actually sending them before queued messages or a routine are lost.
+func TestChatBackConfirmNamesDestination(t *testing.T) {
+	t.Run("sessions origin", func(t *testing.T) {
+		m := newSlashTabTestModel()
+		m.backLabel = "Returning to sessions"
+		m.pendingMessages = []string{"follow-up"}
+		next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+		if next.pendingNavConfirm == nil {
+			t.Fatal("expected a navigation confirm while a queued message is at risk")
+		}
+		if !strings.Contains(next.pendingNavConfirm.prompt, "Returning to sessions") {
+			t.Errorf("prompt = %q, want it to name the sessions destination", next.pendingNavConfirm.prompt)
+		}
+	})
+	t.Run("picker default", func(t *testing.T) {
+		m := newSlashTabTestModel()
+		m.pendingMessages = []string{"follow-up"}
+		next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+		if next.pendingNavConfirm == nil {
+			t.Fatal("expected a navigation confirm while a queued message is at risk")
+		}
+		if !strings.Contains(next.pendingNavConfirm.prompt, "Switching agents") {
+			t.Errorf("prompt = %q, want the picker default", next.pendingNavConfirm.prompt)
+		}
+	})
+	t.Run("idle esc emits the origin-aware back", func(t *testing.T) {
+		m := newSlashTabTestModel()
+		_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+		if cmd == nil {
+			t.Fatal("expected esc to arm a navigation")
+		}
+		if _, ok := cmd().(goBackFromChatMsg); !ok {
+			t.Fatalf("expected goBackFromChatMsg, got %T", cmd())
+		}
+	})
+}
+
 func TestChatModel_TranscriptEsc_ReturnsToCronDetail(t *testing.T) {
 	fb := newFakeBackend()
 	m := newChatModel(fb, "", "agent-id", "agent-id", "", config.DefaultPreferences(), true, "", "", false)
