@@ -83,15 +83,16 @@ func TestSlashCommand_Exit(t *testing.T) {
 
 // esc is "back" on every other screen; on the chat screen it used to be a
 // dead key, so leaving chat required knowing /agents — which the footer never
-// mentioned. With nothing in flight it must now land on the agent picker.
+// mentioned. With nothing in flight it must now step back to the view the
+// chat was opened from (the picker for a picker-origin chat).
 func TestChatEsc_WithNothingInFlightGoesBackToTheAgentPicker(t *testing.T) {
 	m := newSlashTestModel()
 	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if cmd == nil {
 		t.Fatal("expected esc to arm a navigation")
 	}
-	if _, ok := cmd().(goBackMsg); !ok {
-		t.Fatalf("expected goBackMsg, got %T", cmd())
+	if _, ok := cmd().(goBackFromChatMsg); !ok {
+		t.Fatalf("expected goBackFromChatMsg, got %T", cmd())
 	}
 	if next.pendingNavConfirm != nil {
 		t.Error("esc with nothing in flight must not ask for confirmation")
@@ -1180,8 +1181,8 @@ func TestEscKey_WhileIdle_GoesBack(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected Escape to arm the back navigation")
 	}
-	if _, ok := cmd().(goBackMsg); !ok {
-		t.Errorf("expected goBackMsg, got %T", cmd())
+	if _, ok := cmd().(goBackFromChatMsg); !ok {
+		t.Errorf("expected goBackFromChatMsg, got %T", cmd())
 	}
 	if len(updated.messages) != initialCount {
 		t.Errorf("expected no new messages, got %d (was %d)", len(updated.messages), initialCount)

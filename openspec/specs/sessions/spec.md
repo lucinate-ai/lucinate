@@ -97,6 +97,24 @@ History depth (N) SHALL be configurable; see the `chat-ux` spec (history depth).
 - **WHEN** the user selects a session
 - **THEN** `sessionSelectedMsg` is returned and a new `chatModel` is constructed with the chosen key, loading its history
 
+### Requirement: Session browser back returns to the opening chat
+
+Pressing Esc in the sessions browser SHALL return to the chat that opened it while that chat is
+still the active chat. When the active chat was created by selecting a session in this browser,
+Esc SHALL return to the agent picker instead, so Esc in the chat and Esc in the browser cannot
+bounce the user between them.
+
+#### Scenario: No session selected
+- **GIVEN** the sessions browser was opened from the chat via `/sessions` and no session has been selected
+- **WHEN** the user presses Esc in the browser
+- **THEN** that chat is shown again
+
+#### Scenario: A session was selected
+- **GIVEN** the user selected a session in the browser, opening a new chat, and then used the new chat's back action to return to the browser
+- **WHEN** the user presses Esc in the browser
+- **THEN** the agent picker is shown
+- **AND** the new chat is not shown again
+
 ### Requirement: Compact command
 
 `/compact` SHALL use the confirmation pattern (see the `commands` spec) before taking action. It SHALL call `backend.SessionCompact()` to summarise older messages and reduce token usage — server-side on OpenClaw, locally on the OpenAI-compatible backend. While in flight a pending `Compacting session…` row with the streaming spinner SHALL be shown. On success it SHALL be replaced in place with `Session compacted.`; the smaller context SHALL be picked up on the next chat send.

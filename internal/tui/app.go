@@ -178,6 +178,13 @@ type AppModel struct {
 	// don't share a fixed parent. Mirrors configReturn.
 	cronsReturn viewState
 
+	// chatOrigin records the view the live chat was opened from, so Esc
+	// with nothing in flight steps back there instead of always to the
+	// agent picker. Set whenever a chat model is created; defaults to
+	// viewSelect so an unset origin degrades to the picker, never to the
+	// viewState zero value (viewConnections).
+	chatOrigin viewState
+
 	onInputFocusChanged func(bool)
 	lastWantsInput      bool
 	inputFocusReported  bool
@@ -224,6 +231,7 @@ func NewApp(b backend.Backend, opts AppOptions) AppModel {
 		disableExitKeys:       opts.DisableExitKeys,
 		onExit:                opts.OnExit,
 		brightCursor:          opts.BrightCursor,
+		chatOrigin:            viewSelect,
 		store:                 opts.Store,
 		backendFactory:        opts.BackendFactory,
 		onBackendChanged:      opts.OnBackendChanged,
@@ -615,6 +623,24 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		}
 		return m, nil
 
+	case goBackFromChatMsg:
+		// Esc with nothing in flight steps back to where the chat was
+		// opened from — picker, sessions browser, or crons list. An unset
+		// or unexpected origin falls back to the picker rather than the
+		// viewState zero value (viewConnections).
+		dest := m.chatOrigin
+		switch dest {
+		case viewSelect, viewSessions, viewCrons:
+		default:
+			dest = viewSelect
+		}
+		m.state = dest
+		if m.state == viewSelect {
+			// Same picker-rooms refresh as goBackMsg.
+			m.selectModel.roomCount = m.roomsModel.liveRoomCount()
+		}
+		return m, nil
+
 	case goBackMsg:
 		m.state = viewSelect
 		// The picker's rooms row carries the count the rooms view last
@@ -897,6 +923,8 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		_, _ = m.chatModel.stopRecording()
 		m.chatModel = newChatModel(m.backend, msg.sessionKey, agentID, msg.agentName, msg.modelID, m.prefs, m.hideInput, connectionLabel(m.activeConn), "", m.brightCursor)
 		m.chatModel.setSize(m.width, m.height)
+		m.chatOrigin = viewSessions
+		m.chatModel.backLabel = "Returning to sessions"
 		m.state = viewChat
 		return m, m.chatModel.Init()
 
@@ -914,6 +942,7 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 			m.cronsReturnValid = true
 		}
 		m.chatModel = newChatModel(m.backend, "", msg.job.AgentID, msg.agentName, "", m.prefs, true, connectionLabel(m.activeConn), "", m.brightCursor)
+		m.chatOrigin = viewCrons
 		m.chatModel.setSize(m.width, m.height)
 		m.chatModel.messages = buildCronTranscriptMessages(cronPayloadText(msg.job), msg.runs, m.chatModel.renderer)
 		m.chatModel.historyLoading = false
@@ -935,11 +964,21 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		_, _ = m.chatModel.stopRecording()
 		m.chatModel = newChatModel(m.backend, msg.sessionKey, m.sessionsModel.agentID, msg.agentName, msg.modelID, m.prefs, m.hideInput, connectionLabel(m.activeConn), "", m.brightCursor)
 		m.chatModel.setSize(m.width, m.height)
+		m.chatOrigin = viewSessions
+		m.chatModel.backLabel = "Returning to sessions"
 		m.state = viewChat
 		return m, m.chatModel.Init()
 
 	case goBackFromSessionsMsg:
-		m.state = viewChat
+		// The chat that opened the browser is gone once a session was
+		// selected from it: returning to the current chat would bounce
+		// the user between chat and browser. Fall back to the picker,
+		// the nearest stable ancestor.
+		if m.chatOrigin == viewSessions {
+			m.state = viewSelect
+		} else {
+			m.state = viewChat
+		}
 		return m, nil
 
 	case sessionCreatedMsg:
@@ -971,6 +1010,7 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		_, _ = m.chatModel.stopRecording()
 		m.chatModel = newChatModel(m.backend, msg.sessionKey, msg.agentID, msg.agentName, msg.modelID, m.prefs, m.hideInput, connectionLabel(m.activeConn), initialMsg, m.brightCursor)
 		m.chatModel.setSize(m.width, m.height)
+		m.chatOrigin = viewSelect
 		m.state = viewChat
 		return m, m.chatModel.Init()
 

@@ -140,6 +140,118 @@ func TestNewApp_LegacyClientStartsAtSelect(t *testing.T) {
 	if m.state != viewSelect {
 		t.Errorf("legacy client should start at viewSelect, got %v", m.state)
 	}
+	if m.chatOrigin != viewSelect {
+		t.Errorf("chatOrigin = %v, want viewSelect as the safe default", m.chatOrigin)
+	}
+}
+
+// TestAppModel_ChatBackStepsToOrigin: Esc from chat with nothing in
+// flight returns to the view the chat was opened from, not always the
+// agent picker.
+func TestAppModel_ChatBackStepsToOrigin(t *testing.T) {
+	cases := []struct {
+		name   string
+		origin viewState
+	}{
+		{"agent picker", viewSelect},
+		{"sessions browser", viewSessions},
+		{"crons list", viewCrons},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := AppModel{state: viewChat, chatOrigin: tc.origin}
+			m.selectModel = newSelectModel(nil, false, false, nil, false, "")
+			back, _ := m.Update(goBackFromChatMsg{})
+			app := back.(AppModel)
+			if app.state != tc.origin {
+				t.Fatalf("state = %v, want %v", app.state, tc.origin)
+			}
+		})
+	}
+}
+
+// TestAppModel_ChatBackUnsetOriginFallsBackToPicker: an origin that was
+// never set (or is unexpected) must never strand the user on the
+// viewState zero value (the connections screen).
+func TestAppModel_ChatBackUnsetOriginFallsBackToPicker(t *testing.T) {
+	m := AppModel{state: viewChat}
+	m.selectModel = newSelectModel(nil, false, false, nil, false, "")
+	back, _ := m.Update(goBackFromChatMsg{})
+	if app := back.(AppModel); app.state != viewSelect {
+		t.Fatalf("state = %v, want the viewSelect fallback", app.state)
+	}
+}
+
+// TestAppModel_SessionsBackAvoidsBounce: the sessions browser returns
+// to the chat that opened it while that chat is current; once a session
+// was selected from the browser, Esc goes to the picker instead so the
+// user cannot bounce between chat and browser.
+func TestAppModel_SessionsBackAvoidsBounce(t *testing.T) {
+	t.Run("picker-origin chat returns to the chat", func(t *testing.T) {
+		m := AppModel{state: viewSessions, chatOrigin: viewSelect}
+		m.selectModel = newSelectModel(nil, false, false, nil, false, "")
+		back, _ := m.Update(goBackFromSessionsMsg{})
+		if app := back.(AppModel); app.state != viewChat {
+			t.Fatalf("state = %v, want viewChat", app.state)
+		}
+	})
+	t.Run("sessions-origin chat falls back to the picker", func(t *testing.T) {
+		m := AppModel{state: viewSessions, chatOrigin: viewSessions}
+		m.selectModel = newSelectModel(nil, false, false, nil, false, "")
+		back, _ := m.Update(goBackFromSessionsMsg{})
+		if app := back.(AppModel); app.state != viewSelect {
+			t.Fatalf("state = %v, want viewSelect", app.state)
+		}
+	})
+}
+
+// TestAppModel_ChatCreationsSetOrigin: every path that creates a chat
+// records where the user came from, and names it for the confirm prompt.
+func TestAppModel_ChatCreationsSetOrigin(t *testing.T) {
+	t.Run("agent picker", func(t *testing.T) {
+		m := AppModel{state: viewSelect, width: 120, height: 40}
+		m.selectModel = newSelectModel(nil, false, false, nil, false, "")
+		back, _ := m.Update(sessionCreatedMsg{sessionKey: "main", agentID: "alpha", agentName: "Alpha"})
+		app := back.(AppModel)
+		if app.state != viewChat {
+			t.Fatalf("state = %v, want viewChat", app.state)
+		}
+		if app.chatOrigin != viewSelect {
+			t.Errorf("chatOrigin = %v, want viewSelect", app.chatOrigin)
+		}
+		if app.chatModel.backLabel != "" {
+			t.Errorf("backLabel = %q, want the picker default", app.chatModel.backLabel)
+		}
+	})
+	t.Run("session selected", func(t *testing.T) {
+		m := AppModel{state: viewSessions, width: 120, height: 40}
+		back, _ := m.Update(sessionSelectedMsg{sessionKey: "s1", agentID: "alpha", agentName: "Alpha"})
+		app := back.(AppModel)
+		if app.state != viewChat {
+			t.Fatalf("state = %v, want viewChat", app.state)
+		}
+		if app.chatOrigin != viewSessions {
+			t.Errorf("chatOrigin = %v, want viewSessions", app.chatOrigin)
+		}
+		if app.chatModel.backLabel != "Returning to sessions" {
+			t.Errorf("backLabel = %q, want the sessions destination", app.chatModel.backLabel)
+		}
+	})
+	t.Run("new session from the browser", func(t *testing.T) {
+		m := AppModel{state: viewSessions, width: 120, height: 40}
+		m.sessionsModel.agentID = "alpha"
+		back, _ := m.Update(newSessionCreatedMsg{sessionKey: "s2", agentName: "Alpha"})
+		app := back.(AppModel)
+		if app.state != viewChat {
+			t.Fatalf("state = %v, want viewChat", app.state)
+		}
+		if app.chatOrigin != viewSessions {
+			t.Errorf("chatOrigin = %v, want viewSessions", app.chatOrigin)
+		}
+		if app.chatModel.backLabel != "Returning to sessions" {
+			t.Errorf("backLabel = %q, want the sessions destination", app.chatModel.backLabel)
+		}
+	})
 }
 
 // TestNewApp_ManagedNoInitialStartsAtConnections: managed mode with no
@@ -462,6 +574,9 @@ func TestAppModel_EscFromCrons_RestoresOriginalChat(t *testing.T) {
 	}
 	if !m.chatModel.transcript {
 		t.Fatal("expected the live chat to be the transcript after cronTranscriptMsg")
+	}
+	if m.chatOrigin != viewCrons {
+		t.Errorf("chatOrigin = %v, want viewCrons", m.chatOrigin)
 	}
 
 	// Esc out of the crons list must put the original chat back.
