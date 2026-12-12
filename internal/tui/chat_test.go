@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lucinate-ai/lucinate/internal/config"
+	"github.com/lucinate-ai/lucinate/internal/routines"
 )
 
 // newContextUsageTestModel builds a chatModel wired to fakeBackend with
@@ -420,6 +421,101 @@ func TestChatModel_NonTranscriptEsc_DoesNothingWhenIdle(t *testing.T) {
 		if _, ok := cmd().(goBackFromCronTranscriptMsg); ok {
 			t.Errorf("non-transcript esc must not emit goBackFromCronTranscriptMsg")
 		}
+	}
+}
+
+// TestChatFooter_EscHintParityWithEscAction guards against the drift this
+// fix repairs: the footer used to advertise a static "esc: back" even
+// while esc cancelled the turn in flight, so the one key that stops a
+// runaway generation was the one key the hint misdescribed. Every state
+// below asserts both halves of the contract — what the footer says AND
+// what esc actually does — so the hint and the handler cannot separate
+// again.
+func TestChatFooter_EscHintParityWithEscAction(t *testing.T) {
+	tests := []struct {
+		name     string
+		setup    func(m *chatModel)
+		wantHint string
+		check    func(t *testing.T, next *chatModel, cmd tea.Cmd)
+	}{
+		{
+			name:     "idle: hint says back and esc goes back",
+			setup:    func(m *chatModel) {},
+			wantHint: "esc: back",
+			check: func(t *testing.T, next *chatModel, cmd tea.Cmd) {
+				if cmd == nil {
+					t.Fatal("expected esc to arm a navigation")
+				}
+				if _, ok := cmd().(goBackMsg); !ok {
+					t.Fatalf("expected goBackMsg, got %T", cmd())
+				}
+			},
+		},
+		{
+			name: "turn in flight: hint says cancel and esc aborts the run",
+			setup: func(m *chatModel) {
+				m.sending = true
+				m.runID = "run-1"
+			},
+			wantHint: "esc: cancel",
+			check: func(t *testing.T, next *chatModel, cmd tea.Cmd) {
+				if cmd == nil {
+					t.Fatal("expected esc to abort the run")
+				}
+				if _, ok := cmd().(chatAbortMsg); !ok {
+					t.Fatalf("expected chatAbortMsg, got %T", cmd())
+				}
+				if next.sending {
+					t.Error("expected the turn to be cancelled")
+				}
+			},
+		},
+		{
+			name: "routine active: hint says cancel and esc ends the routine",
+			setup: func(m *chatModel) {
+				m.activeRoutine = &activeRoutine{
+					routine: routines.Routine{Name: "demo"},
+					mode:    routines.ModeAuto,
+				}
+			},
+			wantHint: "esc: cancel",
+			check: func(t *testing.T, next *chatModel, cmd tea.Cmd) {
+				if next.activeRoutine != nil {
+					t.Error("expected esc to end the routine")
+				}
+				if cmd != nil {
+					t.Errorf("expected no navigation while the routine ends, got a %T cmd", cmd)
+				}
+			},
+		},
+		{
+			name: "nav-confirm pending: hint says cancel and esc dismisses the prompt",
+			setup: func(m *chatModel) {
+				m.pendingNavConfirm = &pendingNavConfirm{
+					prompt: "Switching agents will discard 1 queued message. Continue? (y/n)",
+				}
+			},
+			wantHint: "esc: cancel",
+			check: func(t *testing.T, next *chatModel, cmd tea.Cmd) {
+				if next.pendingNavConfirm != nil {
+					t.Error("expected esc to dismiss the nav-confirm prompt")
+				}
+				if cmd != nil {
+					t.Error("expected no cmd when dismissing the prompt")
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newSlashTabTestModel()
+			tt.setup(m)
+			if got := ansi.Strip(m.View()); !strings.Contains(got, tt.wantHint) {
+				t.Errorf("footer must advertise %q, got:\n%s", tt.wantHint, got)
+			}
+			next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			tt.check(t, &next, cmd)
+		})
 	}
 }
 
