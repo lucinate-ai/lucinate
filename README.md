@@ -30,7 +30,7 @@ No file browsers, no task boards, no dashboards. Just chat.
 - **Scroll and copy like a native** — the wheel scrolls history, click-drag selects and copies on release, and `↑`/`↓` recall what you typed. All three, no fighting.
 - **Local agent skills** loaded from `~/.agents/skills/` — invoke as a slash command (`/review`) or drop one mid-message (`use /review on the diff`)
 - **Routines** — author multi-step prompt sequences once, replay them with `/routine <name>`. Auto-advance after each reply, or step through manually. Manage them in-TUI with `/routines`.
-- **Live token/cost stats** in the header bar (OpenClaw)
+- **Live token stats** in the header bar (OpenClaw) — the cumulative cost estimate is opt-in via `/settings`
 - **Thinking level control** via `/think` — tune reasoning depth per session (OpenClaw)
 - **Cron browser** — list, edit, run, create, and duplicate scheduled jobs without leaving the terminal (OpenClaw)
 - **Per-agent header colour** — set the chat header background to any hex colour with `/header <hex>` and the override sticks to that agent, persisted across runs
@@ -179,6 +179,7 @@ Use `/settings` to open the settings view (also reachable as `/config`). Your se
 |---------|---------|-------------|
 | Completion notification | On | Ring the terminal bell when a response completes (only if the terminal isn't focused) |
 | Check for updates on startup | On | Once a day, fetch a tiny manifest from `lucinate.ai` and show a subtle `↑` badge in the chat header when a newer release is out. No telemetry — just a single GET. |
+| Show cost estimate in chat header | Off | Show the cumulative `$` cost figure next to the header's token count. `/stats` always reports cost, setting or no setting. |
 | History limit | 50 | Number of messages loaded when restoring a session (range 10–500) |
 | Connect timeout | 15s | Per-attempt deadline for the initial connect and each reconnect (range 5–300s — bump it for slow local LLMs) |
 | Ask command defaults | — | Connection, agent, session, and detach values pre-filled for `lucinate ask`. Opens a sub-screen (`Enter`); leave a field blank to keep requiring it on the command line. |

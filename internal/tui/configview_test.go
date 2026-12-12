@@ -108,6 +108,29 @@ func TestConfigModel_SpaceTogglesOn(t *testing.T) {
 	}
 }
 
+func TestConfigModel_ShowCostEstimateRowToggles(t *testing.T) {
+	m := newTestConfigModel()
+	if m.prefs.ShowCostEstimate {
+		t.Fatal("expected the cost estimate to be off by default")
+	}
+	m, idx := cursorToKey(t, m, "showCostEstimate")
+
+	m, cmd := m.Update(tea.KeyPressMsg{Code: ' '})
+	if !m.items[idx].checked {
+		t.Error("expected checked after space")
+	}
+	if cmd == nil {
+		t.Fatal("expected a cmd to save preferences")
+	}
+	pMsg, ok := cmd().(prefsUpdatedMsg)
+	if !ok {
+		t.Fatalf("expected prefsUpdatedMsg, got %T", cmd())
+	}
+	if !pMsg.prefs.ShowCostEstimate {
+		t.Error("expected ShowCostEstimate to be true after toggling on")
+	}
+}
+
 func TestConfigModel_AskDefaultsRowOpensSubScreen(t *testing.T) {
 	m := newTestConfigModel()
 	m, _ = cursorToKey(t, m, "askDefaults")
