@@ -106,6 +106,11 @@ type GatewayEventMsg protocol.Event
 // goBackMsg signals the AppModel to return to agent selection.
 type goBackMsg struct{}
 
+// goBackFromChatMsg signals the AppModel to return from chat to the view
+// the chat was opened from (the agent picker, the sessions browser, or the
+// crons list), rather than always to the picker like goBackMsg.
+type goBackFromChatMsg struct{}
+
 // requestExitMsg asks the AppModel to honour a user quit request
 // (/quit, /exit, the Quit action). Views emit it instead of tea.Quit
 // so the AppModel can apply the host-appropriate exit policy in one

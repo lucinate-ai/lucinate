@@ -51,7 +51,7 @@ Confirm prompts are always one substate (e.g. `cronSubConfirmDelete`, `routinesS
 | `Left` / `Right` (or `h` / `l`) | Decrease / increase numeric config items |
 | `Tab` / `Shift+Tab` | Cycle focus within a form |
 
-`Esc` is overloaded by context but always means "step backwards" — close a modal, leave a form without saving, return from detail to list, return from manager to chat. In chat view, it additionally cancels an in-flight turn or ends an active routine ([routines.md](routines.md#key-bindings) covers the chat-side semantics).
+`Esc` is overloaded by context but always means "step backwards" — close a modal, leave a form without saving, return from detail to list, return from manager to chat. In chat view, it additionally cancels an in-flight turn or ends an active routine; with nothing in flight it steps back to the view the chat was opened from — the sessions browser when a session was picked there, otherwise the agent picker ([routines.md](routines.md#key-bindings) covers the chat-side semantics).
 
 ## Form keys
 
