@@ -1914,6 +1914,15 @@ func (m chatModel) headerView() string {
 	}
 	right := ""
 	var rightVariants []string
+	// The cumulative cost figure is opt-in (off by default): the token
+	// counts and percentage stay, only the $ segment is conditional.
+	// loadStats() still populates m.stats unconditionally, so flipping
+	// the setting in /settings shows the figure without a reload.
+	showCost := m.prefs.ShowCostEstimate
+	cost := 0.0
+	if m.stats != nil {
+		cost = m.stats.totalCost
+	}
 	if m.contextWindow > 0 && m.promptTokens > 0 {
 		// Per-session prompt-token snapshot from sessions.list — the
 		// "live context" size for the latest turn. Capped at 999% so
@@ -1922,25 +1931,31 @@ func (m chatModel) headerView() string {
 		if pct > 999 {
 			pct = 999
 		}
-		cost := 0.0
-		if m.stats != nil {
-			cost = m.stats.totalCost
+		costFull, costCompact := "", ""
+		if showCost {
+			costFull = fmt.Sprintf("  $%.2f", cost)
+			costCompact = fmt.Sprintf(" $%.2f", cost)
 		}
-		right = fmt.Sprintf("tokens: %s/%s (%d%%)  $%.2f ",
-			formatTokensShort(m.promptTokens), formatTokensShort(m.contextWindow), pct, cost)
+		right = fmt.Sprintf("tokens: %s/%s (%d%%)%s ",
+			formatTokensShort(m.promptTokens), formatTokensShort(m.contextWindow), pct, costFull)
 		rightVariants = append(rightVariants,
 			right,
-			fmt.Sprintf("%s/%s %d%% $%.2f ",
-				formatTokensShort(m.promptTokens), formatTokensShort(m.contextWindow), pct, cost),
+			fmt.Sprintf("%s/%s %d%%%s ",
+				formatTokensShort(m.promptTokens), formatTokensShort(m.contextWindow), pct, costCompact),
 			fmt.Sprintf("%d%% ", pct),
 		)
 	} else if m.stats != nil {
 		newTokens := m.stats.inputTokens + m.stats.outputTokens
-		right = fmt.Sprintf("tokens: %s (%s cached)  $%.2f ",
-			formatTokens(newTokens), formatTokens(m.stats.cacheRead), m.stats.totalCost)
+		costFull, costCompact := "", ""
+		if showCost {
+			costFull = fmt.Sprintf("  $%.2f", cost)
+			costCompact = fmt.Sprintf(" $%.2f", cost)
+		}
+		right = fmt.Sprintf("tokens: %s (%s cached)%s ",
+			formatTokens(newTokens), formatTokens(m.stats.cacheRead), costFull)
 		rightVariants = append(rightVariants,
 			right,
-			fmt.Sprintf("%s %s $%.2f ", formatTokens(newTokens), formatTokens(m.stats.cacheRead), m.stats.totalCost),
+			fmt.Sprintf("%s %s%s ", formatTokens(newTokens), formatTokens(m.stats.cacheRead), costCompact),
 			fmt.Sprintf("%s ", formatTokens(newTokens)),
 		)
 	}
