@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.28.1] - 2026-12-12
+### Changed
+- build(deps): bump charm.land/bubbletea/v2 from 2.2.0 to 2.3.0 (#245)
+
 ## [1.28.0] - 2026-12-12
 ### Added
 - feat(tui): make the chat header cost estimate opt-in (#243)
