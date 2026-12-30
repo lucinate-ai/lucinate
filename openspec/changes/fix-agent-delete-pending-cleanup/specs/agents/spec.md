@@ -16,8 +16,9 @@ could not finish removing its stored conversations. It SHALL expose `finish-clea
 agent ID and files choice for the retry. A repeated classified response SHALL say that the gateway
 still has not finished and keep `finish-cleanup` available. A different error during
 finish-cleanup SHALL remain inline without reverting to the not-yet-deleted confirmation. Success
-SHALL use the existing syncing and list-reload flow. The picker SHALL NOT start automatic retries
-or claim that restarting lucinate will finish cleanup.
+SHALL use the existing syncing and list-reload flow. All actions and keystrokes SHALL be ignored
+while finish-cleanup or its post-success sync is in flight. The picker SHALL NOT start automatic
+retries or claim that restarting lucinate will finish cleanup.
 
 #### Scenario: Confirm-delete view is deliberately loud
 

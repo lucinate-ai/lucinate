@@ -613,10 +613,13 @@ func (m selectModel) Update(msg tea.Msg) (selectModel, tea.Cmd) {
 	case agentDeletedMsg:
 		if msg.err != nil {
 			m.deleting = false
-			if errors.Is(msg.err, backend.ErrAgentDeletionCleanupPending) {
+			if m.subState == subStateConfirmDelete && errors.Is(msg.err, backend.ErrAgentDeletionCleanupPending) {
 				// The agent is already gone from the gateway's configuration.
 				// Report the unfinished cleanup instead of asking the user to
 				// confirm the same deletion again or displaying the raw refusal.
+				if m.deleteCleanupPending {
+					m.deleteCleanupRetried = true
+				}
 				m.deleteCleanupPending = true
 				m.deleteErr = nil
 				return m, nil
@@ -732,14 +735,13 @@ func (m selectModel) Actions() []Action {
 	}
 	if m.subState == subStateConfirmDelete {
 		if m.deleteCleanupPending {
-			if m.deleting {
+			if m.deleting || m.syncing {
 				return nil
 			}
-			actions := []Action{{ID: "cancel-delete", Label: "Close", Key: "esc"}}
-			if !m.syncing {
-				actions = append([]Action{{ID: "finish-cleanup", Label: "Finish cleanup", Key: "enter"}}, actions...)
+			return []Action{
+				{ID: "finish-cleanup", Label: "Finish cleanup", Key: "enter"},
+				{ID: "cancel-delete", Label: "Close", Key: "esc"},
 			}
-			return actions
 		}
 		// In confirm-delete the only available actions are the
 		// destructive ones. confirm-delete only appears when the
@@ -828,7 +830,6 @@ func (m selectModel) TriggerAction(id string) (selectModel, tea.Cmd) {
 			return m, nil
 		}
 		m.deleting = true
-		m.deleteCleanupRetried = true
 		m.deleteErr = nil
 		return m, m.deleteAgent(m.pendingDeleteID, m.pendingDeleteName, m.keepFiles)
 	case "cancel-delete":
@@ -931,6 +932,9 @@ func (m selectModel) handleConfirmDeleteKey(msg tea.KeyPressMsg) (selectModel, t
 		return m, nil
 	}
 	if m.deleteCleanupPending {
+		if m.syncing {
+			return m, nil
+		}
 		switch msg.String() {
 		case "esc":
 			return m.TriggerAction("cancel-delete")
@@ -1155,7 +1159,7 @@ func (m selectModel) viewDeleteCleanupPending(titleLine string) string {
 	}
 
 	fmt.Fprintf(&view, "  %q was deleted\n", m.pendingDeleteName)
-	if m.deleteCleanupRetried {
+	if m.deleteCleanupRetried && m.deleteErr == nil {
 		view.WriteString("  The gateway still has not finished removing its stored conversations.\n")
 		view.WriteString(statusStyle.Render("  Cleanup is still pending.") + "\n")
 	} else {

@@ -58,8 +58,20 @@ destructive action hard to fire by accident:
 - **Plain `d` is not bound** inside the substate because it's a printable character the user might
   type as part of the agent name.
 
-On error `pendingDeleteName` is preserved so the user can retry without retyping. Keystrokes are
-ignored while `m.deleting` is true — the network call has already left.
+On an ordinary error `pendingDeleteName` is preserved so the user can retry without retyping.
+Keystrokes are ignored while `m.deleting` is true — the network call has already left.
+
+A pending-cleanup refusal is a different outcome. OpenClaw may remove the agent from its
+configuration and then fail to purge that agent's stored sessions. The adapter wraps that specific
+response in `backend.ErrAgentDeletionCleanupPending`, so the picker can say **the agent was
+deleted, but conversation cleanup is unfinished** instead of asking for confirmation again or
+printing the raw gateway refusal. The pending view hides the name input and files toggle. Enter
+offers **Finish cleanup**, repeating the same agent ID and files choice; Esc closes the dialog.
+
+A repeated classified refusal changes the copy to say the gateway still has not finished. A
+different retry error appears inline without reverting to the not-yet-deleted confirmation. There
+is no automatic retry loop or client-restart advice: cleanup belongs to the gateway, and closing
+the dialog does not prove it has finished — the next agent-list refresh is authoritative.
 
 ## Delete semantics are per-backend
 

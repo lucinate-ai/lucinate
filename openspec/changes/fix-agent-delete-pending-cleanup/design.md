@@ -18,8 +18,8 @@ backends SHALL NOT emit this sentinel.
 
 - `deleteCleanupPending` records that the gateway accepted the agent removal but has not finished
   cleaning up its stored conversations.
-- `deleteCleanupRetried` records whether the user has already requested finish-cleanup, allowing
-  the view to say "still" after a repeated refusal.
+- `deleteCleanupRetried` records whether a classified response has repeated after finish-cleanup,
+  allowing the view to say "still" only for that repeated refusal.
 
 The existing `deleteErr` SHALL remain the inline error for ordinary failures and for a different
 error returned by finish-cleanup. A classified pending response SHALL clear `deleteErr` so its raw
@@ -35,8 +35,8 @@ While pending:
 - `finish-cleanup` SHALL call the existing `deleteAgent` command with the snapshotted agent ID and
   the unchanged files choice. It SHALL NOT require the hidden name input to be edited again.
 - The name input, files toggle, and ordinary `confirm-delete` action SHALL be unavailable.
-- Keystrokes other than Enter and Esc SHALL be ignored. The in-flight guard SHALL continue to
-  ignore all keystrokes while `m.deleting` is true.
+- Keystrokes other than Enter and Esc SHALL be ignored. All actions and keystrokes SHALL be
+  ignored while `m.deleting` or the post-success `m.syncing` refresh is true.
 - Cancelling or completing the existing sync flow SHALL clear both new fields with the other
   delete-form state.
 

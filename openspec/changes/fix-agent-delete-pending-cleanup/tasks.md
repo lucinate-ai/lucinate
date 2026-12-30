@@ -32,7 +32,8 @@
 
 ## 5. Update developer documentation
 
-- [ ] 5.1 Update `docs/agents.md` with the pending-cleanup outcome, retry semantics, and limits.
+- [x] 5.1 Update `docs/agents.md` and `docs/backend_openclaw.md` with the pending-cleanup outcome,
+  retry semantics, and limits.
 
 ## 6. Verify
 

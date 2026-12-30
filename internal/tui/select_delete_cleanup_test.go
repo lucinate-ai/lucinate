@@ -97,14 +97,22 @@ func TestSelectModel_FinishCleanupRepeatsRequestAndReportsStillPending(t *testin
 	if cmd == nil {
 		t.Fatal("expected finish-cleanup to dispatch a command")
 	}
-	if !m.deleting || !m.deleteCleanupRetried {
-		t.Fatal("expected finish-cleanup to set deleting and deleteCleanupRetried")
+	if !m.deleting {
+		t.Fatal("expected finish-cleanup to set deleting")
+	}
+	if m.deleteCleanupRetried {
+		t.Error("expected deleteCleanupRetried to remain false until a repeated classified response")
 	}
 	if got := ansi.Strip(m.viewConfirmDelete()); !strings.Contains(got, "Finishing cleanup...") {
 		t.Fatalf("expected in-flight cleanup status, got:\n%s", got)
 	}
 	if len(m.Actions()) != 0 {
 		t.Errorf("expected no actions while cleanup is in flight, got %+v", m.Actions())
+	}
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEnter}, {Code: tea.KeyEscape}} {
+		if _, guardedCmd := m.handleKey(key); guardedCmd != nil {
+			t.Errorf("expected key %q to be ignored while cleanup is in flight", key.String())
+		}
 	}
 
 	msg, ok := cmd().(agentDeletedMsg)
@@ -152,12 +160,29 @@ func TestSelectModel_FinishCleanupSuccessClearsPendingAfterSync(t *testing.T) {
 		t.Fatal("expected finish-cleanup to dispatch a command")
 	}
 	msg := cmd().(agentDeletedMsg)
+	if len(fb.deletedAgents) != 2 {
+		t.Fatalf("expected initial delete and finish-cleanup calls, got %d", len(fb.deletedAgents))
+	}
+	if got := fb.deletedAgents[1]; got.AgentID != "alpha" || got.DeleteFiles {
+		t.Errorf("finish-cleanup call = %+v, want agent alpha with DeleteFiles=false", got)
+	}
 	m, _ = m.Update(msg)
 	if !m.syncing || !m.deleteCleanupPending {
 		t.Fatalf("expected syncing with pending state until the list loads, got syncing=%v pending=%v", m.syncing, m.deleteCleanupPending)
 	}
 	if got := ansi.Strip(m.viewConfirmDelete()); !strings.Contains(got, "Cleanup finished; refreshing the agent list...") {
 		t.Fatalf("expected successful cleanup status, got:\n%s", got)
+	}
+	if _, guardedCmd := m.TriggerAction("finish-cleanup"); guardedCmd != nil {
+		t.Error("expected finish-cleanup action to be disabled during sync")
+	}
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEnter}, {Code: tea.KeyEscape}} {
+		if _, guardedCmd := m.handleKey(key); guardedCmd != nil {
+			t.Errorf("expected key %q to be ignored during sync", key.String())
+		}
+	}
+	if len(m.Actions()) != 0 {
+		t.Errorf("expected no actions during sync, got %+v", m.Actions())
 	}
 
 	m, _ = m.Update(agentsLoadedMsg{result: &protocol.AgentsListResult{Agents: []protocol.AgentSummary{}}})
@@ -183,14 +208,24 @@ func TestSelectModel_FinishCleanupDifferentErrorKeepsPendingOutcome(t *testing.T
 	if !m.deleteCleanupPending || m.deleteErr == nil {
 		t.Fatalf("expected pending outcome and inline error, got pending=%v err=%v", m.deleteCleanupPending, m.deleteErr)
 	}
+	if m.deleteCleanupRetried {
+		t.Error("expected a different error not to mark a repeated classified response")
+	}
 	view := ansi.Strip(m.viewConfirmDelete())
-	for _, want := range []string{`"Alpha" was deleted`, "Cleanup is still pending.", "Error: boom"} {
+	for _, want := range []string{
+		`"Alpha" was deleted`,
+		"The gateway could not finish removing its stored conversations.",
+		"Cleanup is pending.",
+		"Error: boom",
+	} {
 		if !strings.Contains(view, want) {
 			t.Errorf("expected view to contain %q, got:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, `Delete "Alpha"?`) {
-		t.Errorf("expected not to revert to delete confirmation, got:\n%s", view)
+	for _, unwanted := range []string{`Delete "Alpha"?`, "Cleanup is still pending.", "still has not finished"} {
+		if strings.Contains(view, unwanted) {
+			t.Errorf("expected view not to contain %q, got:\n%s", unwanted, view)
+		}
 	}
 }
 
@@ -213,6 +248,10 @@ func TestSelectModel_PendingCleanupKeyRoutingAndCancel(t *testing.T) {
 	if got := m.confirmInput.Value(); got != "Alpha" {
 		t.Errorf("expected hidden name input to remain unchanged, got %q", got)
 	}
+	m, _ = m.Update(tea.PasteMsg{Content: " changed"})
+	if got := m.confirmInput.Value(); got != "Alpha" {
+		t.Errorf("expected paste not to change the hidden name input, got %q", got)
+	}
 
 	fb.deleteAgentErr = pendingCleanupTestError()
 	m, cmd := m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -227,5 +266,22 @@ func TestSelectModel_PendingCleanupKeyRoutingAndCancel(t *testing.T) {
 	}
 	if m.pendingDeleteID != "" || m.pendingDeleteName != "" {
 		t.Errorf("expected pending delete fields to clear, got id=%q name=%q", m.pendingDeleteID, m.pendingDeleteName)
+	}
+}
+
+func TestSelectModel_LateCleanupResponseAfterCancelDoesNotEnterPending(t *testing.T) {
+	fb := newFakeBackend()
+	m := newPendingCleanupModel(t, fb, true)
+	fb.deleteAgentErr = pendingCleanupTestError()
+
+	m, cmd := m.TriggerAction("finish-cleanup")
+	if cmd == nil {
+		t.Fatal("expected finish-cleanup to dispatch a command")
+	}
+	m, _ = m.TriggerAction("cancel-delete")
+	msg := cmd().(agentDeletedMsg)
+	m, _ = m.Update(msg)
+	if m.deleteCleanupPending {
+		t.Error("expected a late response after cancel not to recreate hidden pending state")
 	}
 }
