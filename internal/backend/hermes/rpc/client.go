@@ -199,19 +199,33 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-c.done:
-		return ErrClosed
+		// A server may answer and close the connection straight after,
+		// leaving the response and the close both ready. A response
+		// already dispatched is still a success; only report the close
+		// when nothing arrived.
+		select {
+		case f := <-ch:
+			return decodeResult(f, method, out)
+		default:
+			return ErrClosed
+		}
 	case f := <-ch:
-		if f.Error != nil {
-			return f.Error
-		}
-		if out == nil {
-			return nil
-		}
-		if err := json.Unmarshal(f.Result, out); err != nil {
-			return fmt.Errorf("rpc: decode %s result: %w", method, err)
-		}
+		return decodeResult(f, method, out)
+	}
+}
+
+// decodeResult turns a dispatched response frame into Call's result.
+func decodeResult(f frame, method string, out any) error {
+	if f.Error != nil {
+		return f.Error
+	}
+	if out == nil {
 		return nil
 	}
+	if err := json.Unmarshal(f.Result, out); err != nil {
+		return fmt.Errorf("rpc: decode %s result: %w", method, err)
+	}
+	return nil
 }
 
 // Notifications returns the channel of server-initiated notifications.
