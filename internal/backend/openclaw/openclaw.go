@@ -66,7 +66,26 @@ func (b *Backend) CreateAgent(ctx context.Context, params backend.CreateAgentPar
 }
 
 func (b *Backend) DeleteAgent(ctx context.Context, params backend.DeleteAgentParams) error {
-	return b.client.DeleteAgent(ctx, params.AgentID, params.DeleteFiles)
+	return classifyDeleteAgentError(b.client.DeleteAgent(ctx, params.AgentID, params.DeleteFiles))
+}
+
+// classifyDeleteAgentError distinguishes a gateway refusal where the agent
+// was removed but its stored-data cleanup is unfinished. The pinned SDK
+// flattens RPC errors into text, so both known gateway wordings are matched
+// conservatively and every other error passes through unchanged.
+func classifyDeleteAgentError(err error) error {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	if !strings.Contains(message, "deletion cleanup is still pending") {
+		return err
+	}
+	if !strings.Contains(message, "removed from configuration") &&
+		!strings.Contains(message, "no longer configured") {
+		return err
+	}
+	return fmt.Errorf("%w: %w", backend.ErrAgentDeletionCleanupPending, err)
 }
 
 func (b *Backend) SessionsList(ctx context.Context, agentID string) (json.RawMessage, error) {
