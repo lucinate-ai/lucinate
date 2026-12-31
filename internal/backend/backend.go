@@ -18,6 +18,7 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/lucinate-ai/lucinate/internal/rooms"
 
 	"github.com/a3tai/openclaw-go/protocol"
@@ -76,7 +77,9 @@ type Backend interface {
 	// agents archived under <root>/.archive/<id>-<timestamp>/) so the
 	// user can recover anything they needed. Backends without user-
 	// driven CRUD (Hermes) reject; the TUI hides the affordance for
-	// those via the AgentManagement capability.
+	// those via the AgentManagement capability. When the gateway removed
+	// the agent but stored-data cleanup is unfinished, the returned error
+	// matches ErrAgentDeletionCleanupPending through errors.Is.
 	DeleteAgent(ctx context.Context, params DeleteAgentParams) error
 
 	// SessionsList returns the raw protocol.SessionsListResult JSON
@@ -149,6 +152,11 @@ type SkillCatalogEntry struct {
 	Name        string
 	Description string
 }
+
+// ErrAgentDeletionCleanupPending reports that the gateway removed an agent
+// but has not finished cleaning up its stored data. The original gateway
+// error remains available through the wrap chain.
+var ErrAgentDeletionCleanupPending = errors.New("agent deletion cleanup pending")
 
 // DeleteAgentParams is the parameter struct for Backend.DeleteAgent.
 // AgentID is required; DeleteFiles carries the user's "keep files /

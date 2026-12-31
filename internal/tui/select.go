@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -186,6 +187,11 @@ type selectModel struct {
 	confirmInput      textinput.Model
 	deleting          bool
 	deleteErr         error
+	// deleteCleanupPending means the gateway removed the agent but has not
+	// finished cleaning up its stored conversations. deleteCleanupRetried
+	// distinguishes the first pending response from a repeated one.
+	deleteCleanupPending bool
+	deleteCleanupRetried bool
 	// keepFiles is the user's "preserve content / destroy content"
 	// toggle. True (the default) maps to backend.DeleteAgentParams
 	// DeleteFiles=false — i.e. the non-destructive option is the
@@ -223,9 +229,9 @@ type agentsLoadedMsg struct {
 }
 
 // agentDeletedMsg is sent when a delete-agent RPC completes. err is
-// nil on success; the picker reloads the list. On error the confirm
-// substate stays open with deleteErr surfaced inline so the user can
-// retry or cancel.
+// nil on success; the picker reloads the list. Ordinary errors stay inline
+// for retry or cancel. Pending-cleanup errors instead keep the substate open
+// with the outcome-first finish-cleanup view.
 type agentDeletedMsg struct {
 	name string
 	err  error
@@ -422,6 +428,8 @@ func (m *selectModel) initConfirmDelete(item agentItem) tea.Cmd {
 	m.pendingDeleteName = display
 	m.deleting = false
 	m.deleteErr = nil
+	m.deleteCleanupPending = false
+	m.deleteCleanupRetried = false
 	m.keepFiles = true
 
 	m.confirmInput = textinput.New()
@@ -498,6 +506,8 @@ func (m selectModel) Update(msg tea.Msg) (selectModel, tea.Cmd) {
 			m.pendingDeleteName = ""
 			m.deleting = false
 			m.deleteErr = nil
+			m.deleteCleanupPending = false
+			m.deleteCleanupRetried = false
 			m.keepFiles = true
 			// If the sync retries were exhausted before the gateway
 			// caught up, surface a warning so the user isn't left
@@ -602,11 +612,21 @@ func (m selectModel) Update(msg tea.Msg) (selectModel, tea.Cmd) {
 
 	case agentDeletedMsg:
 		if msg.err != nil {
-			// Stay in the confirm substate so the user can read
-			// the error and either retry (correct the typed name
-			// if needed) or cancel cleanly. Don't clear the
-			// pending fields — those are needed for retry.
 			m.deleting = false
+			if m.subState == subStateConfirmDelete && errors.Is(msg.err, backend.ErrAgentDeletionCleanupPending) {
+				// The agent is already gone from the gateway's configuration.
+				// Report the unfinished cleanup instead of asking the user to
+				// confirm the same deletion again or displaying the raw refusal.
+				if m.deleteCleanupPending {
+					m.deleteCleanupRetried = true
+				}
+				m.deleteCleanupPending = true
+				m.deleteErr = nil
+				return m, nil
+			}
+			// Ordinary errors keep the existing inline retry behaviour. If a
+			// finish-cleanup retry fails differently, the pending flag remains
+			// set so the view does not claim the agent still exists.
 			m.deleteErr = msg.err
 			return m, nil
 		}
@@ -714,6 +734,15 @@ func (m selectModel) Actions() []Action {
 		return nil
 	}
 	if m.subState == subStateConfirmDelete {
+		if m.deleteCleanupPending {
+			if m.deleting || m.syncing {
+				return nil
+			}
+			return []Action{
+				{ID: "finish-cleanup", Label: "Finish cleanup", Key: "enter"},
+				{ID: "cancel-delete", Label: "Close", Key: "esc"},
+			}
+		}
 		// In confirm-delete the only available actions are the
 		// destructive ones. confirm-delete only appears when the
 		// typed name matches and no request is in flight — that's
@@ -790,7 +819,14 @@ func (m selectModel) TriggerAction(id string) (selectModel, tea.Cmd) {
 		// Re-validate even though Actions() only emits this when
 		// nameMatches()&&!deleting — embedders are still in charge of
 		// their own dispatch and we don't trust them to filter.
-		if !m.nameMatches() || m.deleting {
+		if m.deleteCleanupPending || !m.nameMatches() || m.deleting {
+			return m, nil
+		}
+		m.deleting = true
+		m.deleteErr = nil
+		return m, m.deleteAgent(m.pendingDeleteID, m.pendingDeleteName, m.keepFiles)
+	case "finish-cleanup":
+		if !m.deleteCleanupPending || m.deleting || m.syncing {
 			return m, nil
 		}
 		m.deleting = true
@@ -802,9 +838,14 @@ func (m selectModel) TriggerAction(id string) (selectModel, tea.Cmd) {
 		m.pendingDeleteName = ""
 		m.deleting = false
 		m.deleteErr = nil
+		m.deleteCleanupPending = false
+		m.deleteCleanupRetried = false
 		m.keepFiles = true
 		return m, nil
 	case "toggle-keep-files":
+		if m.deleteCleanupPending {
+			return m, nil
+		}
 		m.keepFiles = !m.keepFiles
 		return m, nil
 	case "retry":
@@ -890,6 +931,18 @@ func (m selectModel) handleConfirmDeleteKey(msg tea.KeyPressMsg) (selectModel, t
 		// already left.
 		return m, nil
 	}
+	if m.deleteCleanupPending {
+		if m.syncing {
+			return m, nil
+		}
+		switch msg.String() {
+		case "esc":
+			return m.TriggerAction("cancel-delete")
+		case "enter":
+			return m.TriggerAction("finish-cleanup")
+		}
+		return m, nil
+	}
 	switch msg.String() {
 	case "esc":
 		return m.TriggerAction("cancel-delete")
@@ -911,7 +964,7 @@ func (m selectModel) handleConfirmDeleteKey(msg tea.KeyPressMsg) (selectModel, t
 // updateConfirmDelete forwards non-key messages (cursor blink, etc.)
 // to the textinput so it animates correctly while focused.
 func (m selectModel) updateConfirmDelete(msg tea.Msg) (selectModel, tea.Cmd) {
-	if m.deleting {
+	if m.deleting || m.deleteCleanupPending {
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -1091,12 +1144,44 @@ func (m selectModel) viewCreateForm() string {
 	return lipgloss.JoinVertical(lipgloss.Left, titleLine, m.body.View(), footer.String())
 }
 
+// viewDeleteCleanupPending renders the outcome after the gateway removed
+// an agent but left its stored-conversation cleanup unfinished.
+func (m selectModel) viewDeleteCleanupPending(titleLine string) string {
+	var view strings.Builder
+	view.WriteString(titleLine)
+	if m.deleting {
+		view.WriteString(statusStyle.Render("  Finishing cleanup...") + "\n")
+		return view.String()
+	}
+	if m.syncing {
+		view.WriteString(statusStyle.Render("  Cleanup finished; refreshing the agent list...") + "\n")
+		return view.String()
+	}
+
+	fmt.Fprintf(&view, "  %q was deleted\n", m.pendingDeleteName)
+	if m.deleteCleanupRetried && m.deleteErr == nil {
+		view.WriteString("  The gateway still has not finished removing its stored conversations.\n")
+		view.WriteString(statusStyle.Render("  Cleanup is still pending.") + "\n")
+	} else {
+		view.WriteString("  The gateway could not finish removing its stored conversations.\n")
+		view.WriteString(statusStyle.Render("  Cleanup is pending.") + "\n")
+	}
+	if m.deleteErr != nil {
+		view.WriteString("\n" + errorStyle.Render(fmt.Sprintf("  Error: %v", m.deleteErr)) + "\n")
+	}
+	view.WriteString("\n" + helpStyle.Render("  enter: finish cleanup  ·  esc: close") + "\n")
+	return view.String()
+}
+
 // viewConfirmDelete renders the loud delete-confirmation view. The
 // page deliberately spends real estate on warnings: the user is
 // about to lose the agent's identity, soul, transcript, and (unless
 // they toggle Keep files) the underlying file content.
 func (m selectModel) viewConfirmDelete() string {
 	titleLine := "\n" + headerStyle.Render(" Delete agent ") + "\n"
+	if m.deleteCleanupPending {
+		return m.viewDeleteCleanupPending(titleLine)
+	}
 
 	// Build the scrollable body and track the line at which the
 	// confirmation textinput starts so the viewport can scroll to keep

@@ -7,14 +7,13 @@ injection, the pass-through method surface, and the status payload are all captu
 requirements and scenarios. This file keeps the lessons, pitfalls, and design rationale behind
 that adapter: the "why it works this odd way" that the spec's requirements don't dwell on.
 
-## The adapter adds no behaviour, on purpose
+## The adapter stays thin, with explicit translations
 
 `internal/backend/openclaw` is a thin adapter over `*client.Client` from the OpenClaw SDK. Every
 TUI call site that used to hold a `*client.Client` now holds a `backend.Backend`; the OpenClaw
 concrete type is recovered via type assertion at the few sites that still need gateway-only
-affordances. Most methods forward straight through unchanged — the adapter exists to satisfy the
-`backend.Backend` interface, not to add behaviour. Only the handful of methods below do anything
-non-obvious, and they are the ones worth remembering.
+affordances. Most methods forward straight through unchanged. The handful below translate specific
+SDK or gateway details where the shared backend contract needs to distinguish them.
 
 ## Skill catalogue is injected once, and the mutex matters
 
@@ -39,6 +38,16 @@ precisely so the gateway can distinguish "not set" from "set to false" — and l
 populates it explicitly from the picker's keep-vs-delete-files toggle (see the `agents` spec,
 deleting-an-agent) so the gateway's implicit "preserve files" default never applies. If we ever
 passed a nil pointer here, a user who chose "delete files" could silently get them preserved.
+
+## Pending cleanup is a distinct delete outcome
+
+The pinned SDK flattens RPC errors into text. `DeleteAgent` therefore recognises only refusals
+containing `deletion cleanup is still pending` together with either `removed from configuration`
+or `no longer configured`. It wraps those in `backend.ErrAgentDeletionCleanupPending` while
+preserving the original error chain; every other error passes through unchanged. This keeps the
+gateway's "agent removed but session cleanup failed" response distinct from an ordinary refusal,
+allowing the picker to offer an outcome-first finish-cleanup view. Classification lives in the
+adapter rather than the view so callers share one `errors.Is` contract.
 
 ## Health-fetch failure surfaces, it doesn't swallow
 
