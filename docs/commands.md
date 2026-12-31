@@ -61,9 +61,21 @@ terminals: the menu suppresses itself entirely when the baseline can't leave at 
 underlying state even with the menu hidden. So completion never depends on the menu being
 visible.
 
+## `/permissions`: `default` clears, and `full` always asks
+
+A session's permission mode is an override on top of the gateway's configured policy, so there is
+a fifth argument, `default`, that removes it (`permissionMode: null` on `sessions.patch`). It is
+not confirmed even though the configured policy may be looser than the override it replaces: the
+client cannot tell what that policy resolves to.
+
+`full` is confirmed every time, including when the header already shows it, because another client
+may have changed the mode since it was last read. Who may change a mode depends on scope, session
+ownership and sharing role, so the TUI sends the request and shows the gateway's answer rather
+than guessing.
+
 ## Confirmation pattern: drop the prompt so `(y/n)` doesn't linger
 
-Commands that need a yes/no (`/compact`, `/reset`, `/cron <name>`) use a two-step confirmation
+Commands that need a yes/no (`/compact`, `/reset`, `/cron <name>`, `/permissions full`) use a two-step confirmation
 to prevent accidental data loss. The subtlety worth remembering: on the answering Enter,
 `removeConfirmPrompt()` drops the tagged prompt row either way — a brief `Confirmed.` /
 `Cancelled.` notification reports which — so the `(y/n)` question doesn't linger in the

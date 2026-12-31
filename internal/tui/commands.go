@@ -53,7 +53,7 @@ type pendingNavConfirm struct {
 // hint surfaces the picker first, "/model" before "/models" likewise.
 // Tab now extends to the longest common prefix and the completion menu
 // shows every candidate, so the curated order no longer rules Tab.
-var slashCommands = []string{"/agents", "/agent", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
+var slashCommands = []string{"/agents", "/agent", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/permissions", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
 
 // thinkingLevels is the ordered list of valid thinking levels.
 var thinkingLevels = []string{"off", "minimal", "low", "medium", "high"}
@@ -80,6 +80,8 @@ const helpBody = `/quit, /exit — quit lucinate
 /model <name> — switch model directly
 /models — alias for /model
 /mouse on|off — mouse capture (on, the default: wheel scrolls history, drag selects & copies; off: native terminal selection)
+/permissions — show the session permission mode
+/permissions <mode> — set it (read-only/guarded/workspace/full, or default)
 /record on|off — toggle live transcript capture for this session (bare /record shows state)
 /reset — delete session and start fresh
 /routines — manage saved routines
@@ -450,6 +452,10 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) 
 	// /think with optional level argument.
 	if command == "/think" || strings.HasPrefix(command, "/think ") {
 		return m.handleThinkCommand(text)
+	}
+
+	if command == "/permissions" || strings.HasPrefix(command, "/permissions ") {
+		return m.handlePermissionsCommand(text)
 	}
 
 	// /record toggles transcript capture for the current session. Bare
