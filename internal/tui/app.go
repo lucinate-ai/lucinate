@@ -738,8 +738,7 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		}
 
 	case ConnStateMsg:
-		m.chatModel.applyConnState(msg)
-		return m, nil
+		return m, m.chatModel.applyConnState(msg)
 
 	case tea.FocusMsg:
 		m.chatModel.terminalFocused = true
@@ -846,6 +845,13 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		// loadRoutineNames is dispatched from the routines manager too,
 		// and the chatModel needs to see the result so its autocompletion
 		// is current when the user navigates back.
+		var cmd tea.Cmd
+		m.chatModel, cmd = m.chatModel.Update(msg)
+		return m, cmd
+
+	case backendCommandsMsg, backendCommandResultMsg:
+		// Forward to the chat model regardless of which view is active:
+		// a command started before an overlay opened must still settle.
 		var cmd tea.Cmd
 		m.chatModel, cmd = m.chatModel.Update(msg)
 		return m, cmd

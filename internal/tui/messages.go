@@ -22,6 +22,10 @@ type chatMessage struct {
 	rendered      bool  // true if content has been glamour-rendered (contains ANSI codes)
 	timestampMs   int64 // unix millis; only used by "separator" rows to label resume time
 
+	// emptyRunID is set on a "(no reply)" row: the command run whose side
+	// result may still replace it.
+	emptyRunID string
+
 	// gen is the chatModel.gen counter at the moment this row was
 	// appended. It partitions the message list into a "history-side"
 	// portion (rows whose gen ≤ the refresh boundary, replaced from

@@ -245,6 +245,9 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 
 	case protocol.EventAgent:
 		return m.handleAgentEvent(ev)
+
+	case eventChatSideResult:
+		return m.handleSideResult(ev)
 	}
 
 	if ev.EventName != protocol.EventChat {
@@ -280,12 +283,19 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 		return nil
 	}
 
+	if handled, cmd := m.handleBackendCommandEvent(chatEv); handled {
+		return cmd
+	}
+
 	switch chatEv.State {
 	case "delta":
 		deltaText := extractTextFromMessage(chatEv.Message)
 		slog.Debug("delta", "text", deltaText)
 		if deltaText == "" {
 			return nil
+		}
+		if m.command != nil && chatEv.RunID == m.command.runID {
+			m.command.streamed = true
 		}
 
 		if len(m.messages) > 0 {
@@ -332,6 +342,7 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 			slog.Debug("final ignored: no streaming assistant message")
 			return nil
 		}
+		m.command = nil
 		// Capture the merge boundary *before* bumping so the just-
 		// finalised turn is on the history-side of any refresh issued
 		// from here on; subsequent appends (drained queue, auto-
@@ -390,6 +401,7 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 	case "error":
 		slog.Debug("chat error", "message", chatEv.ErrorMessage)
 		m.runID = ""
+		m.command = nil
 		m.finalisedRuns.add(chatEv.RunID)
 		// Drop the tool strip: a tool left mid-run would otherwise keep the
 		// spinner ticking forever and freeze a running glyph in the strip.
@@ -431,6 +443,7 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 	case "aborted":
 		slog.Debug("chat aborted")
 		m.runID = ""
+		m.command = nil
 		m.finalisedRuns.add(chatEv.RunID)
 		// Same as the error branch — clear any mid-run tool so the strip
 		// and spinner don't stick after cancellation.

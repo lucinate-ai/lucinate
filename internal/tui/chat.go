@@ -100,8 +100,10 @@ func connectionBadge(s ConnStateMsg) string {
 // applyConnState updates the chat view in response to a connection-state
 // transition: stores the new state, and on Connected→non-Connected
 // transitions during a streaming reply, clears the stale streaming
-// placeholder so the input is usable again.
-func (m *chatModel) applyConnState(next ConnStateMsg) {
+// placeholder so the input is usable again. The returned command re-reads
+// the backend's slash commands after a reconnect, when they may have
+// changed.
+func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
 	prev := m.connState
 	m.connState = next
 
@@ -113,6 +115,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) {
 			// Drop the stale spinner placeholder if a turn was in flight.
 			// The gateway will not deliver any further deltas after a restart;
 			// holding the placeholder forever would lock the input.
+			m.abandonBackendCommand()
 			m.removeThinkingPlaceholder()
 			m.sending = false
 			m.runID = ""
@@ -129,6 +132,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) {
 				content: "Reconnected to gateway.",
 			})
 			m.updateViewport()
+			return m.loadBackendCommands("")
 		}
 	case client.StatusAuthFailed:
 		errLine := "Reconnect failed: gateway rejected the device token. Quit (Ctrl+C) and restart to re-authenticate."
@@ -138,6 +142,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) {
 		m.appendMessage(chatMessage{role: "system", errMsg: errLine})
 		m.updateViewport()
 	}
+	return nil
 }
 
 const inputHeight = 3
@@ -180,6 +185,10 @@ type chatModel struct {
 	agentNames         []string // populated asynchronously by loadAgentNames; powers /agent <TAB> completion
 	routineNames       []string // populated by loadRoutineNames; powers /routine <TAB> completion
 	cronNames          []string // populated by loadCronNames (OpenClaw only); powers /cron <TAB> completion
+
+	backendCommands    []backend.Command      // slash commands the backend advertises; see backendcommands.go
+	command            *pendingBackendCommand // the forwarded command awaiting its reply
+	literalInput       string                 // the auto-submitted message, which is never run as a command
 	completion         completionMenuState
 	baseViewportHeight int // viewport height with the completion menu hidden; setSize updates it, applyLayout subtracts the menu's footprint when visible
 	spinnerFrame       int
@@ -620,6 +629,7 @@ func newChatModel(b backend.Backend, sessionKey, agentID, agentName, modelID str
 		hideInput:          hideInput,
 		terminalFocused:    true,
 		pendingMessages:    pending,
+		literalInput:       initialMessage,
 		historyBrowseIndex: -1,
 		// Start at gen=1 so the zero value on chatMessage.gen reads as
 		// "older than any live turn" — server-history imports keep that
@@ -638,6 +648,7 @@ func (m chatModel) Init() tea.Cmd {
 		m.loadAgentNames(),
 		loadRoutineNames(),
 		m.loadCronNames(),
+		m.loadBackendCommands(""),
 	)
 }
 
@@ -916,6 +927,11 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 		if msg.err != nil {
 			m.replacePendingSystem(chatMessage{role: "system", errMsg: fmt.Sprintf("clear session failed: %v", msg.err)})
 		} else {
+			if m.command != nil {
+				// Its events belong to the deleted session.
+				m.abandonBackendCommand()
+				m.sending = false
+			}
 			m.sessionKey = msg.newSessionKey
 			m.messages = nil
 			m.appendMessage(chatMessage{role: "system", content: "Session cleared. Starting fresh."})
@@ -1008,6 +1024,12 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 	case chatCronNamesLoadedMsg:
 		m.cronNames = msg.names
 		return m, nil
+
+	case backendCommandsMsg:
+		return m, m.handleBackendCommands(msg)
+
+	case backendCommandResultMsg:
+		return m, m.handleBackendCommandResult(msg)
 
 	case startRoutineMsg:
 		cmd := m.startRoutine(msg.name)
@@ -1694,6 +1716,19 @@ func (m *chatModel) sendMessage(text string) tea.Cmd {
 
 // cancelTurn aborts the active turn and clears pending messages.
 func (m *chatModel) cancelTurn() tea.Cmd {
+	// A command the backend has not answered yet has no run to abort, so
+	// the client can only stop waiting for it.
+	if m.command != nil && m.runID == "" {
+		m.abandonBackendCommand(chatMessage{
+			role:    "system",
+			content: fmt.Sprintf("Stopped waiting for %s — the gateway may still complete it.", commandToken(m.command.line)),
+		})
+		m.pendingMessages = nil
+		m.sending = false
+		m.applyLayout()
+		m.updateViewport()
+		return nil
+	}
 	if !m.sending || m.runID == "" {
 		m.notify("Nothing to cancel.")
 		m.updateViewport()
@@ -1704,6 +1739,7 @@ func (m *chatModel) cancelTurn() tea.Cmd {
 	runID := m.runID
 	m.pendingMessages = nil
 	m.runID = ""
+	m.command = nil
 	m.sending = false
 	// Stop streaming immediately so the spinner stops.
 	if len(m.messages) > 0 {
@@ -1772,6 +1808,17 @@ func (m *chatModel) drainQueueOpt(refresh bool) tea.Cmd {
 	// The queued-message footer just shrank by one; reflow so the viewport
 	// reclaims that row whichever send path we take below.
 	m.applyLayout()
+
+	// Unknown slash input is rejected before it can be queued, so a queued
+	// slash line that no built-in or skill claims is a backend command.
+	literal := m.literalInput != "" && text == m.literalInput
+	if literal {
+		m.literalInput = ""
+	}
+	if _, ok := m.backend.(backend.CommandBackend); ok && !literal &&
+		strings.HasPrefix(text, "/") && !m.ownsSlashToken(commandToken(text)) {
+		return m.startBackendCommand(text)
+	}
 
 	if strings.HasPrefix(text, "!!") {
 		command := strings.TrimSpace(text[2:])

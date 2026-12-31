@@ -30,6 +30,22 @@ assembler recognises it as a session-level system block (retained server-side ac
 `stripSystemLines` on the client side hides it from the visible transcript on history refresh.
 Drop the prefix and it would either be treated as user input or leak into the visible transcript.
 
+## Slash commands are chat text
+
+There is no command-execution RPC: a command is `chat.send` text, and `commands.list` with
+`scope: "text"` is only the catalogue. `RunCommand` bypasses `ChatSend`, because the skill
+catalogue prefixed to a session's first message would stop the text being a command.
+
+How the reply arrives depends on the command:
+
+- No agent run: one `chat` `final` carrying the reply, or no message, with no delta before it.
+- `/stop`: answered in the `chat.send` acknowledgement, which has no run id.
+- `/btw`: the answer is a `chat.side_result` event, and the run's `final` has no message.
+
+Owner-only commands need the connection to hold `operator.admin`, which lucinate requests by
+default. A device paired with fewer scopes (see `OPENCLAW_OPERATOR_SCOPES`) gets the
+gateway's refusal as the reply.
+
 ## `DeleteFiles: &flag` is always populated — the implicit default must never apply
 
 `DeleteAgent` forwards to `Client.DeleteAgent(ctx, agentID, deleteFiles)`, which sends

@@ -181,6 +181,19 @@ dispatches the same thing through `slash.exec` and returns the gateway's own ans
 refusal is an error, never a reported switch. The switch is session-scoped; the profile's
 config is untouched.
 
+## Slash commands: catalogue, execution and directives
+
+`commands.catalog` lists built-ins, quick commands, plugin commands and skills. Entries marked
+`slash_exec: false` need a client of Hermes' own (`/undo`, `/compress`, `/new`), and so does
+the `TUI` category, so the backend leaves both out.
+
+`slash.exec` answers with plain output or with a directive: `send` and `skill` ask the client
+to submit a prompt, `prefill` asks it to put text in the composer, and `alias` names another
+command to run with the same arguments. A standalone `hermes dashboard` refuses skills in
+`slash.exec` with code 4018 and names `command.dispatch`, which the backend then calls.
+Hermes stores the typed command as the user turn, not the expanded prompt, so a history
+refresh does not replace what the user wrote.
+
 ## Shapes the wire actually carries
 
 `model.options` is provider-centric and **not** stable in the way a struct tag assumes: on

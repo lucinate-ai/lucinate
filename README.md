@@ -29,6 +29,7 @@ No file browsers, no task boards, no dashboards. Just chat.
 - **Message queueing** so you can keep typing while the agent is responding — and if you switch agents or connections with messages still queued, lucinate asks before dropping them
 - **Scroll and copy like a native** — the wheel scrolls history, click-drag selects and copies on release, and `↑`/`↓` recall what you typed. All three, no fighting.
 - **Local agent skills** loaded from `~/.agents/skills/` — invoke as a slash command (`/review`) or drop one mid-message (`use /review on the diff`)
+- **Gateway slash commands** — built-in and plugin commands from OpenClaw and Hermes run from the chat input, with completion and `/help` listing
 - **Routines** — author multi-step prompt sequences once, replay them with `/routine <name>`. Auto-advance after each reply, or step through manually. Manage them in-TUI with `/routines`.
 - **Live token stats** in the header bar (OpenClaw) — the cumulative cost estimate is opt-in via `/settings`
 - **Thinking level control** via `/think` — tune reasoning depth per session (OpenClaw)
@@ -218,6 +219,12 @@ Type these in the chat input. As soon as you type `/`, a menu shows every matchi
 | `/think` | Show current thinking level — OpenClaw only |
 | `/think <level>` | Set thinking level (`off`, `minimal`, `low`, `medium`, `high`) — OpenClaw only |
 | `/quit`, `/exit` | Quit lucinate |
+
+### Gateway commands (OpenClaw and Hermes)
+
+Slash commands that the gateway or its plugins provide run from the same input. They appear in the completion menu when they start the line, and `/help` lists them after the built-in commands. Lucinate forwards the line exactly as typed and shows the reply in the transcript.
+
+When a name is used twice, the built-in command wins, then a local skill, then the gateway command. Commands that Hermes reserves for its own clients, such as `/undo` and `/compress`, are not listed. A command typed while a reply is streaming waits in the queue until the turn ends.
 
 ## Shell commands
 

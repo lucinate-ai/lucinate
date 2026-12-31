@@ -175,11 +175,17 @@ func (m *chatModel) completionAtCursor() (completionContext, bool) {
 	value := m.textarea.Value()
 	cursorByte := textareaCursorByteOffset(&m.textarea)
 	if start, prefix, ok := findSlashTokenAt(value, cursorByte); ok {
+		candidates := m.matchingSlashCommands(prefix)
+		// A backend command only runs as the whole message, unlike a
+		// skill, which may be referenced mid-sentence.
+		if strings.TrimSpace(value[:start]) == "" {
+			candidates = append(candidates, m.matchingBackendCommands(prefix)...)
+		}
 		return completionContext{
 			start:      start,
 			cursorByte: cursorByte,
 			prefix:     prefix,
-			candidates: m.matchingSlashCommands(prefix),
+			candidates: candidates,
 		}, true
 	}
 	if start, prefix, ok := findAgentArgAt(value, cursorByte); ok {

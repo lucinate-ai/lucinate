@@ -637,6 +637,23 @@ func (c *Client) ModelsList(ctx context.Context) (*protocol.ModelsListResult, er
 	return gw.ModelsList(ctx)
 }
 
+// CommandsList returns the agent's slash commands, named by their text
+// aliases.
+func (c *Client) CommandsList(ctx context.Context, agentID string) (*protocol.CommandsListResult, error) {
+	gw, ctx, cancel, err := c.rpc(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	scope := "text"
+	includeArgs := false
+	params := protocol.CommandsListParams{Scope: &scope, IncludeArgs: &includeArgs}
+	if agentID != "" {
+		params.AgentID = &agentID
+	}
+	return gw.CommandsList(ctx, params)
+}
+
 // SessionPatchModel changes the model for a session.
 func (c *Client) SessionPatchModel(ctx context.Context, sessionKey, modelID string) error {
 	gw, ctx, cancel, err := c.rpc(ctx)
