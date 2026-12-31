@@ -14,13 +14,17 @@ import (
 
 // historyResponse is the structure of the chat.history RPC response.
 type historyResponse struct {
-	Messages []historyMessage `json:"messages"`
+	SessionID string           `json:"sessionId"`
+	Messages  []historyMessage `json:"messages"`
 }
 
 type historyMessage struct {
 	Role      string             `json:"role"`
 	Content   []chatContentBlock `json:"content"`
 	Timestamp int64              `json:"timestamp,omitempty"` // unix millis, when present
+	Meta      historyMeta        `json:"__openclaw"`
+
+	marker string // set when a capped entry could not be fetched whole
 }
 
 // UnmarshalJSON normalizes the message's content field, which the gateway
@@ -35,6 +39,7 @@ func (hm *historyMessage) UnmarshalJSON(data []byte) error {
 		Role      string          `json:"role"`
 		Content   json.RawMessage `json:"content"`
 		Timestamp int64           `json:"timestamp,omitempty"`
+		Meta      json.RawMessage `json:"__openclaw"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -42,6 +47,13 @@ func (hm *historyMessage) UnmarshalJSON(data []byte) error {
 	hm.Role = raw.Role
 	hm.Timestamp = raw.Timestamp
 	hm.Content = nil
+	hm.Meta = historyMeta{}
+	// Odd metadata only means the entry is not treated as capped.
+	if len(raw.Meta) > 0 {
+		if err := json.Unmarshal(raw.Meta, &hm.Meta); err != nil {
+			hm.Meta = historyMeta{}
+		}
+	}
 	if len(raw.Content) == 0 {
 		return nil
 	}
@@ -69,8 +81,9 @@ func (m chatModel) loadHistory() tea.Cmd {
 	b := m.backend
 	renderer := m.renderer
 	limit := m.historyLimit
+	cache := m.fullMessages
 	return func() tea.Msg {
-		msgs, err := fetchHistory(b, sessionKey, renderer, limit)
+		msgs, err := fetchHistory(b, sessionKey, renderer, limit, cache)
 		return historyLoadedMsg{messages: msgs, err: err}
 	}
 }
@@ -92,13 +105,14 @@ func (m chatModel) refreshHistoryAt(boundary uint64) tea.Cmd {
 	b := m.backend
 	renderer := m.renderer
 	limit := m.historyLimit
+	cache := m.fullMessages
 	return func() tea.Msg {
-		msgs, err := fetchHistory(b, sessionKey, renderer, limit)
+		msgs, err := fetchHistory(b, sessionKey, renderer, limit, cache)
 		return historyRefreshMsg{messages: msgs, boundary: boundary, err: err}
 	}
 }
 
-func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRenderer, limit int) ([]chatMessage, error) {
+func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRenderer, limit int, cache *fullMessageCache) ([]chatMessage, error) {
 	raw, err := b.ChatHistory(context.Background(), sessionKey, limit)
 	if err != nil {
 		return nil, err
@@ -107,6 +121,7 @@ func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRe
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return nil, err
 	}
+	resolveCappedMessages(b, sessionKey, resp.SessionID, resp.Messages, cache)
 	var msgs []chatMessage
 	for _, hm := range resp.Messages {
 		role := hm.Role
@@ -132,6 +147,11 @@ func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRe
 			text = stripInternalContextBlocks(text)
 			text = stripLocalAgentSkillBlocks(text)
 			text = stripSystemLines(text)
+			// Stripping an envelope the cap left unclosed also removes the
+			// marker, and possibly everything. Keep the row and say why.
+			if hm.marker != "" && !strings.Contains(text, strings.TrimPrefix(hm.marker, "\n")) {
+				text = strings.TrimSpace(text + hm.marker)
+			}
 			if text == "" {
 				continue
 			}
@@ -145,7 +165,7 @@ func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRe
 				rendered = true
 			}
 		}
-		msgs = append(msgs, chatMessage{role: role, content: text, raw: raw, thinking: thinking, rendered: rendered, timestampMs: hm.Timestamp})
+		msgs = append(msgs, chatMessage{role: role, content: text, raw: raw, thinking: thinking, rendered: rendered, timestampMs: hm.Timestamp, capped: hm.Meta.textCapped()})
 	}
 	return msgs, nil
 }

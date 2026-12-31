@@ -201,6 +201,11 @@ type chatModel struct {
 	recorder           *transcriptRecorder // non-nil while /record on is active; closed and cleared on /record off, session switch, or quit
 	activeTools        []toolActivity      // tools invoked during the current turn, in call order; rendered in the ephemeral strip above the input and cleared at the start of the next turn
 	ask                *pendingAsk         // a gateway approval/clarify question waiting for an answer; rendered above the input
+
+	fullMessages *fullMessageCache // whole entries already fetched for capped history messages
+	// refreshedBoundary is the newest refresh merged so far. Fetching whole
+	// entries can make an older refresh finish after a newer one.
+	refreshedBoundary uint64
 }
 
 // pendingAsk is one approval/clarify question the gateway is blocked on.
@@ -616,6 +621,7 @@ func newChatModel(b backend.Backend, sessionKey, agentID, agentName, modelID str
 		modelID:            modelID,
 		prefs:              prefs,
 		historyLimit:       prefs.HistoryLimit,
+		fullMessages:       &fullMessageCache{},
 		historyLoading:     true,
 		hideInput:          hideInput,
 		terminalFocused:    true,
@@ -1026,14 +1032,17 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 		return m, nil
 
 	case historyRefreshMsg:
-		if msg.err == nil && len(msg.messages) > 0 {
+		if msg.err == nil && len(msg.messages) > 0 && msg.boundary >= m.refreshedBoundary {
+			m.refreshedBoundary = msg.boundary
 			// Merge: replace history-side rows with server-canonical
 			// state, preserve the live tail (rows whose gen exceeds
 			// the boundary captured at refresh-issue time). This makes
 			// it safe to refresh mid-routine, mid-queue-drain, and
 			// while a tool card is in flight — scenarios where the old
 			// wholesale-replace would have wiped live state.
-			m.mergeHistoryRefresh(msg.messages, msg.boundary)
+			if m.keepFullText(msg.messages, msg.boundary) {
+				m.mergeHistoryRefresh(msg.messages, msg.boundary)
+			}
 			m.recordCanonical(msg.messages)
 			m.applyLayout()
 			m.updateViewport()

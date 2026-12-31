@@ -32,6 +32,27 @@ The **`<local-agent-skill>` envelope** covers explicit skill invocations. `strip
 elides the `Please use the following skill(s):` preamble and every block inclusive; the preamble
 line matters because without it the orphaned lead-in would survive the block strip.
 
+## Capped history messages
+
+The OpenClaw gateway caps `chat.history` for transport: each text field is cut at 8,000 characters
+by default and ends in `...(truncated)...`, and a message that is still too large becomes a
+`[chat.history omitted: message too large]` placeholder. Both carry `__openclaw.truncated`, and
+`chat.message.get` returns the whole entry. Without that second call the post-turn refresh replaces
+a long reply with its first few pages. User messages are capped the same way.
+
+- **Resolve before filtering.** The whole entry is fetched before envelope stripping, because a cap
+  can cut a `<local-agent-skill>` or internal-context block before its closing tag, and the
+  stripper then removes everything after the opening one.
+- **`truncatedField`.** `details` and `activity` mean only tool blocks were cut. History rows do not
+  show those, so nothing is fetched.
+- **Retention is by prefix, or not at all.** A preview takes the longer on-screen row that it
+  starts. A streamed turn that history splits into several entries, or a placeholder, cannot be
+  paired that way, so the refresh is not merged. Resist adding a turn matcher: this only runs after
+  a failed fetch. See `keepFullText`.
+- **`final` can outrun the deltas.** Deltas are throttled, so the last one may stop well short of
+  the reply. The streamed row is completed from the `final` event, or there would be nothing whole
+  to keep when a fetch fails.
+
 ## Markdown-detection heuristic and the box-drawing wrap gotcha
 
 Assistant messages are only rendered through Glamour when `looksLikeMarkdown()` finds markdown
