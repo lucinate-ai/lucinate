@@ -21,6 +21,7 @@ type historyMessage struct {
 	Role      string             `json:"role"`
 	Content   []chatContentBlock `json:"content"`
 	Timestamp int64              `json:"timestamp,omitempty"` // unix millis, when present
+	Files     []string           // names of the files sent with the message
 }
 
 // UnmarshalJSON normalizes the message's content field, which the gateway
@@ -35,6 +36,11 @@ func (hm *historyMessage) UnmarshalJSON(data []byte) error {
 		Role      string          `json:"role"`
 		Content   json.RawMessage `json:"content"`
 		Timestamp int64           `json:"timestamp,omitempty"`
+		OpenClaw  struct {
+			Media []struct {
+				FileName string `json:"fileName"`
+			} `json:"media"`
+		} `json:"__openclaw"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -42,6 +48,12 @@ func (hm *historyMessage) UnmarshalJSON(data []byte) error {
 	hm.Role = raw.Role
 	hm.Timestamp = raw.Timestamp
 	hm.Content = nil
+	hm.Files = nil
+	for _, media := range raw.OpenClaw.Media {
+		if media.FileName != "" {
+			hm.Files = append(hm.Files, media.FileName)
+		}
+	}
 	if len(raw.Content) == 0 {
 		return nil
 	}
@@ -145,7 +157,11 @@ func fetchHistory(b backend.Backend, sessionKey string, renderer *glamour.TermRe
 				rendered = true
 			}
 		}
-		msgs = append(msgs, chatMessage{role: role, content: text, raw: raw, thinking: thinking, rendered: rendered, timestampMs: hm.Timestamp})
+		msg := chatMessage{role: role, content: text, raw: raw, thinking: thinking, rendered: rendered, timestampMs: hm.Timestamp}
+		if role == "user" {
+			msg.attachments = hm.Files
+		}
+		msgs = append(msgs, msg)
 	}
 	return msgs, nil
 }

@@ -166,8 +166,10 @@ type Backend struct {
 	model    string              // active model reported by the gateway
 	profile  string              // profile name from session.create info
 	sessions map[string]*session // TUI-facing session key → session
-	active   string              // key of the most recently used session
-	closed   bool
+
+	attachmentNames map[string]string // gateway basename → local name of an uploaded file
+	active          string            // key of the most recently used session
+	closed          bool
 
 	askTimeout     time.Duration
 	pendingAsks    map[string]*pendingAsk // raw JSON-RPC request id → outstanding ask
@@ -1070,7 +1072,16 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
 		runID = fmt.Sprintf("run-%d", time.Now().UnixNano())
 	}
 
+	staged, err := uploadAttachments(ctx, cli, sess.live, params.Attachments)
+	if err != nil {
+		return nil, err
+	}
+	b.rememberAttachmentNames(staged.names)
+
 	text := params.Message
+	if len(staged.refs) > 0 {
+		text += "\n\n" + strings.Join(staged.refs, "\n")
+	}
 	b.mu.Lock()
 	if !sess.preambled {
 		if preamble := skillsPreamble(params.Skills); preamble != "" {
@@ -1085,6 +1096,7 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
 		Status string `json:"status"`
 	}
 	if err := cli.Call(ctx, "prompt.submit", map[string]string{"session_id": sess.live, "text": text}, &res); err != nil {
+		staged.discard(cli, sess.live)
 		return nil, err
 	}
 	return &protocol.ChatSendResult{RunID: runID, Status: res.Status}, nil
@@ -1179,9 +1191,16 @@ func (b *Backend) ChatHistory(ctx context.Context, sessionKey string, limit int)
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
+	type media struct {
+		FileName string `json:"fileName"`
+	}
+	type meta struct {
+		Media []media `json:"media"`
+	}
 	type outMsg struct {
 		Role    string  `json:"role"`
 		Content []block `json:"content"`
+		Meta    *meta   `json:"__openclaw,omitempty"`
 	}
 	out := struct {
 		Messages []outMsg `json:"messages"`
@@ -1191,10 +1210,18 @@ func (b *Backend) ChatHistory(ctx context.Context, sessionKey string, limit int)
 		if text == "" || (m.Role != "user" && m.Role != "assistant") {
 			continue
 		}
-		out.Messages = append(out.Messages, outMsg{
-			Role:    m.Role,
-			Content: []block{{Type: "text", Text: text}},
-		})
+		msg := outMsg{Role: m.Role}
+		if m.Role == "user" {
+			var paths []string
+			if text, paths = splitAttachments(text); len(paths) > 0 {
+				msg.Meta = &meta{}
+				for _, path := range paths {
+					msg.Meta.Media = append(msg.Meta.Media, media{FileName: b.attachmentName(path)})
+				}
+			}
+		}
+		msg.Content = []block{{Type: "text", Text: text}}
+		out.Messages = append(out.Messages, msg)
 	}
 	return json.Marshal(out)
 }

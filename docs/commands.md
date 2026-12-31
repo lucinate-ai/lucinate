@@ -40,6 +40,12 @@ the file horizontally. When the active agent has no ID (e.g. an unbound chat), `
 reports an error rather than falling back to a global setting — there's deliberately no global
 header colour to fall back to.
 
+## `/attach`: paths are not slash commands
+
+An absolute path starts with `/`, so the `/attach` argument is recognised before slash-token completion, in both Tab handling and the ghost hint. Paths also need a case-sensitive common prefix: the case-folding one used for names can rewrite what was typed into a path that does not exist.
+
+See the [commands spec](../openspec/specs/commands/spec.md) for the behaviour.
+
 ## Tab completion: LCP drives it, curated order no longer does
 
 The curated order in `slashCommands` (e.g. `/agents` before `/agent`, `/model` before

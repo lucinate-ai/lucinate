@@ -56,6 +56,10 @@ nil` and passes the error back to the caller. The TUI then renders the body and 
 separate system messages rather than swallowing either — a partial status plus a visible error is
 more useful than a blank screen or a lost error.
 
+## Attachment limits are local defaults
+
+The gateway advertises per-file ceilings in `hello-ok.policy.attachments`, but the pinned SDK decodes only `maxPayload` from the policy. lucinate therefore applies the gateway's defaults and lets a gateway configured lower reject the send. The combined limit matters as much as the per-file one: every file of a turn shares a single base64 `chat.send` frame, and an over-size frame costs the connection rather than returning an error.
+
 ## `agentID` and `sessionKey` are ignored deliberately
 
 `Status(ctx, agentID, sessionKey)` takes those arguments to match the cross-backend signature but

@@ -19,8 +19,9 @@ type chatMessage struct {
 	pending       bool // system-row in-progress marker; the renderer appends a spinner glyph until cleared
 	confirmPrompt bool // system-row holding a y/n confirmation question; removed once the user answers
 	errMsg        string
-	rendered      bool  // true if content has been glamour-rendered (contains ANSI codes)
-	timestampMs   int64 // unix millis; only used by "separator" rows to label resume time
+	rendered      bool     // true if content has been glamour-rendered (contains ANSI codes)
+	timestampMs   int64    // unix millis; only used by "separator" rows to label resume time
+	attachments   []string // names of the files sent with a user row
 
 	// gen is the chatModel.gen counter at the moment this row was
 	// appended. It partitions the message list into a "history-side"
@@ -86,6 +87,7 @@ type historyRefreshMsg struct {
 type chatSentMsg struct {
 	runID string
 	err   error
+	files []string // names of the files a failed send was carrying
 }
 
 // chatAbortMsg is returned after a cancel request is sent.

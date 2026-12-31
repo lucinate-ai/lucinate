@@ -32,6 +32,10 @@ func (m *chatModel) updateViewport() {
 			prefixIndent, wrapWidth := m.writePrefix(&b, userPrefixStyle, "You")
 			body := wordWrap(msg.content, wrapWidth)
 			b.WriteString(indentMultiline(body, prefixIndent))
+			if len(msg.attachments) > 0 {
+				line := wordWrap(attachmentLine(msg.attachments), wrapWidth)
+				b.WriteString("\n" + prefixIndent + statusStyle.Render(indentMultiline(line, prefixIndent)))
+			}
 
 		case "assistant":
 			prefixIndent, wrapWidth := m.writePrefix(&b, assistantPrefixStyle, m.agentName)
@@ -519,6 +523,9 @@ func (m *chatModel) renderPendingMessages() string {
 		// from one already sent.
 		prefixIndent, wrapWidth := m.writePrefix(&b, pendingPrefixStyle, "You (queued)")
 		body := wordWrap(text, wrapWidth)
+		if i < len(m.pendingFiles) && len(m.pendingFiles[i]) > 0 {
+			body += "\n" + wordWrap(attachmentLine(attachmentNames(m.pendingFiles[i])), wrapWidth)
+		}
 		b.WriteString(pendingBodyStyle.Render(indentMultiline(body, prefixIndent)))
 	}
 	return b.String()

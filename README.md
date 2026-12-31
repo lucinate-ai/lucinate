@@ -195,6 +195,8 @@ Type these in the chat input. As soon as you type `/`, a menu shows every matchi
 | `/help` | Show available commands |
 | `/agents` | Return to agent picker |
 | `/agent <name>` | Switch to a named agent (fuzzy match) |
+| `/attach <path>` | Attach a local file to the next message (`Tab` completes the path) — OpenClaw and Hermes only |
+| `/detach [n]` | Remove attached file `n`, or all of them, before sending |
 | `/cancel` | Cancel the in-progress response (also: `Esc`) |
 | `/clear` | Clear chat display |
 | `/compact` | Compact session context — server-side on OpenClaw, local summarisation pass on OpenAI-compatible backends (with confirmation) |
