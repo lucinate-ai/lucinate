@@ -589,6 +589,19 @@ func (m AppModel) maybeNotifyFocusedField(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 }
 
 func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
+	// Questions and approvals reach the chat whatever view is on screen:
+	// the gateway is blocked on them and does not send them again.
+	if m.chatModel.backend != nil && isAskTraffic(msg) {
+		chat := &m.chatModel
+		// A cron transcript borrows chatModel; the live chat is set aside.
+		if m.cronsReturnValid && m.chatModel.transcript {
+			chat = &m.cronsReturnChat
+		}
+		var cmd tea.Cmd
+		*chat, cmd = chat.Update(msg)
+		return m, cmd
+	}
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -738,8 +751,7 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		}
 
 	case ConnStateMsg:
-		m.chatModel.applyConnState(msg)
-		return m, nil
+		return m, m.chatModel.applyConnState(msg)
 
 	case tea.FocusMsg:
 		m.chatModel.terminalFocused = true
@@ -1243,6 +1255,11 @@ func (m AppModel) retryConnect(conn *config.Connection, b backend.Backend) tea.C
 func runConnect(conn *config.Connection, b backend.Backend, timeout time.Duration) connectResultMsg {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	// The TUI can put an approval in front of someone; one-shot commands,
+	// which share the backend factory, cannot and do not ask for them.
+	if ab, ok := b.(backend.ApprovalBackend); ok {
+		ab.EnableApprovals()
+	}
 	if err := b.Connect(ctx); err != nil {
 		switch {
 		case isNotPairedErr(err):
