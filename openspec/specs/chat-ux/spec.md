@@ -151,11 +151,11 @@ The gateway SHALL support extended thinking for supported models. The level SHAL
 
 ### Requirement: Header bar layout
 
-The header line SHALL show agent, model, thinking, connection and update state on the left, and context usage on the right, plus the cumulative cost figure only when the cost-estimate preference is enabled (off by default). The renderer SHALL cap the percentage at 999% so a runaway numerator never widens the header past three digits.
+The header line SHALL show agent, model, thinking, permission mode, connection and update state on the left, and context usage on the right, plus the cumulative cost figure only when the cost-estimate preference is enabled (off by default). The renderer SHALL cap the percentage at 999% so a runaway numerator never widens the header past three digits.
 
 #### Scenario: Left-hand header content
 - **WHEN** the header is rendered
-- **THEN** the left side shows agent name · model ID (last path component) · thinking level (if set and not `off`) · connection status (only when not connected) · update-available badge (only when `prefs.UpdateChecksEnabled()` and the startup check found a newer release)
+- **THEN** the left side shows agent name · model ID (last path component) · thinking level (if set and not `off`) · permission mode as `perm:<mode>` (only when the session overrides the default) · connection status (only when not connected) · update-available badge (only when `prefs.UpdateChecksEnabled()` and the startup check found a newer release)
 
 #### Scenario: Right-hand context usage shape
 - **GIVEN** the gateway has reported a context window for the active session
@@ -641,3 +641,14 @@ order the chat view renders.
 - **WHEN** it renders
 - **THEN** the textarea draws no virtual cursor
 - **AND** the terminal cursor is on the first row inside the input box
+
+### Requirement: Header permission mode loading
+
+On connections with permission modes, the chat view SHALL read the current session's mode on chat
+start, after each completed turn and after `/reset`, and SHALL discard results for a session that
+is no longer current.
+
+#### Scenario: Mode changed from another client
+- **GIVEN** an open chat whose session mode is changed from another client
+- **WHEN** the next turn completes
+- **THEN** the header shows the new mode
