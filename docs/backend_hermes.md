@@ -181,6 +181,12 @@ dispatches the same thing through `slash.exec` and returns the gateway's own ans
 refusal is an error, never a reported switch. The switch is session-scoped; the profile's
 config is untouched.
 
+## Attachments: upload late, and undo on failure
+
+lucinate may not share a filesystem with the gateway, so files are sent as bytes. `image.attach_bytes` queues on the session until the next `prompt.submit`, whichever that is, so files are uploaded at send time and queued images are detached if anything after the upload fails. `file.attach` queues nothing: it returns an `@file:` reference that has to be written into the prompt.
+
+History stores what the model was given. A user message comes back with its `@file:` references, an `--- Attached Context ---` block holding file contents, and one line per image (`@image:<path>`, or `[Image attached at: <path>]` when the model took the image natively). The adapter strips these so the transcript shows the typed text. Only an expansion following a reference into an `attachments` directory is removed; references a user typed are left alone. Images are renamed on upload, so their local names are remembered for the life of the process only.
+
 ## Shapes the wire actually carries
 
 `model.options` is provider-centric and **not** stable in the way a struct tag assumes: on

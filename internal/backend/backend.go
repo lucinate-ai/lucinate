@@ -125,8 +125,8 @@ type Backend interface {
 }
 
 // ChatSendParams bundles the variable inputs to a chat turn so the
-// signature stays stable as new fields appear (skills today, tool
-// schemas tomorrow). The chat layer fills these — backends decide
+// signature stays stable as new fields appear (skills and attachments
+// today, tool schemas tomorrow). The chat layer fills these — backends decide
 // how to render them on the wire.
 type ChatSendParams struct {
 	// Message is the user's typed prompt, exactly as it should be
@@ -144,6 +144,10 @@ type ChatSendParams struct {
 	// about. Empty when no skills were discovered. Backends format
 	// it appropriately — see the Backend.ChatSend doc comment.
 	Skills []SkillCatalogEntry
+
+	// Attachments are sent with this turn only. Set them only for a
+	// backend that implements AttachmentBackend.
+	Attachments []Attachment
 }
 
 // SkillCatalogEntry is one entry in the skill catalog presented to

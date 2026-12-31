@@ -53,7 +53,7 @@ type pendingNavConfirm struct {
 // hint surfaces the picker first, "/model" before "/models" likewise.
 // Tab now extends to the longest common prefix and the completion menu
 // shows every candidate, so the curated order no longer rules Tab.
-var slashCommands = []string{"/agents", "/agent", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
+var slashCommands = []string{"/agents", "/agent", "/attach", "/cancel", "/clear", "/commands", "/compact", "/config", "/connections", "/crons", "/cron", "/detach", "/exit", "/export", "/help", "/header", "/model", "/models", "/mouse", "/quit", "/record", "/reset", "/routines", "/routine", "/rooms", "/sessions", "/settings", "/skills", "/stats", "/status", "/think"}
 
 // thinkingLevels is the ordered list of valid thinking levels.
 var thinkingLevels = []string{"off", "minimal", "low", "medium", "high"}
@@ -65,6 +65,8 @@ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high"}
 const helpBody = `/quit, /exit — quit lucinate
 /agents — return to agent picker
 /agent <name> — switch agent directly
+/attach <path> — attach a local file to the next message (Tab completes the path)
+/detach [n] — remove attached file n, or all of them, before sending
 /cancel — cancel the current response (also: Esc)
 /clear — clear chat display
 /compact — compact session context
@@ -207,6 +209,9 @@ func (m *chatModel) agentNameHint(value string, cursorByte int) (token, suffix s
 // (including the leading '/'), suffix is the remainder that Tab would insert.
 // Both are empty when no hint applies.
 func (m *chatModel) slashCommandHint(value string, cursorByte int) (token, suffix string) {
+	if _, _, ok := findAttachArgAt(value, cursorByte); ok {
+		return "", ""
+	}
 	_, prefix, ok := findSlashTokenAt(value, cursorByte)
 	if !ok {
 		return "", ""
@@ -222,6 +227,9 @@ func (m *chatModel) slashCommandHint(value string, cursorByte int) (token, suffi
 // the input was handled as a command, or (false, nil) if it should be sent
 // to the gateway.
 func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) {
+	if m.handleAttachmentCommand(text) {
+		return true, nil
+	}
 	command := strings.ToLower(strings.TrimSpace(text))
 	switch command {
 	case "/quit", "/exit":

@@ -166,8 +166,10 @@ type chatModel struct {
 	finalisedRuns      finalisedRunSet // bounded LRU of run IDs we have already finalised; chat events still bearing one of these IDs are stale duplicates emitted by the gateway after final and must not corrupt the next run's placeholder
 	gen                uint64          // generation counter stamped onto every newly-appended chatMessage; bumped after each turn finalises so the just-finalised turn can be replaced by a server-canonical refresh while the next turn's live state survives the merge
 	pendingMessages    []string
-	historyBrowseIndex int    // bash-style up-arrow recall position; -1 when not browsing, 0 = most recent user message, N = N user messages back
-	historyBrowseValue string // textarea contents last placed by history navigation; lets repeated up/down keep walking until the user edits
+	pendingFiles       [][]backend.Attachment // files of each queued message; see queueMessage
+	attachments        []backend.Attachment   // staged by /attach for the next message
+	historyBrowseIndex int                    // bash-style up-arrow recall position; -1 when not browsing, 0 = most recent user message, N = N user messages back
+	historyBrowseValue string                 // textarea contents last placed by history navigation; lets repeated up/down keep walking until the user edits
 	width              int
 	height             int
 	renderer           *glamour.TermRenderer
@@ -1122,9 +1124,8 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 			// or deletion. Only when the input is empty, so multi-line cursor
 			// movement is preserved.
 			if m.textarea.Value() == "" && len(m.pendingMessages) > 0 {
-				last := len(m.pendingMessages) - 1
-				text := m.pendingMessages[last]
-				m.pendingMessages = m.pendingMessages[:last]
+				text, files := m.unqueueLastMessage()
+				m.attachments = append(files, m.attachments...)
 				m.textarea.Reset()
 				m.textarea.SetValue(text)
 				m.textarea.CursorEnd()
@@ -1281,7 +1282,7 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 				// Queue the message for later delivery.
 				m.textarea.Reset()
 				m.refreshCompletionMenu()
-				m.pendingMessages = append(m.pendingMessages, text)
+				m.queueMessage(text, m.takeAttachments(text))
 				m.applyLayout()
 				m.updateViewport()
 				m.viewport.GotoBottom()
@@ -1325,16 +1326,18 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 					sent = expanded
 				}
 			}
-			m.appendMessage(chatMessage{role: "user", content: text})
+			files := m.takeAttachments(text)
+			m.appendMessage(chatMessage{role: "user", content: text, attachments: attachmentNames(files)})
 			m.resetToolActivity()
 			m.appendMessage(chatMessage{role: "assistant", streaming: true, awaitingDelta: true})
 			m.sending = true
 			if ar := m.activeRoutine; ar != nil && ar.logger != nil {
 				ar.logger.WriteUser(text)
 			}
+			m.applyLayout()
 			m.updateViewport()
 			m.viewport.GotoBottom()
-			cmds = append(cmds, m.sendMessage(sent), m.ensureSpinnerTicking())
+			cmds = append(cmds, m.sendMessage(sent, files...), m.ensureSpinnerTicking())
 			return m, tea.Batch(cmds...)
 		}
 
@@ -1380,9 +1383,13 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 		if msg.err != nil {
 			slog.Debug("send error", "err", msg.err)
 			m.removeThinkingPlaceholder()
+			errMsg := msg.err.Error()
+			if len(msg.files) > 0 {
+				errMsg += fmt.Sprintf("\nNot sent with %s — /attach again to retry.", strings.Join(msg.files, ", "))
+			}
 			m.appendMessage(chatMessage{
 				role:   "assistant",
-				errMsg: msg.err.Error(),
+				errMsg: errMsg,
 			})
 			m.updateViewport()
 			cmd := m.drainQueue()
@@ -1674,7 +1681,7 @@ func (m *chatModel) askPanelHeight() int {
 	return lipgloss.Height(s)
 }
 
-func (m *chatModel) sendMessage(text string) tea.Cmd {
+func (m *chatModel) sendMessage(text string, files ...backend.Attachment) tea.Cmd {
 	sessionKey := m.sessionKey
 	b := m.backend
 	skills := m.catalogParams()
@@ -1684,9 +1691,10 @@ func (m *chatModel) sendMessage(text string) tea.Cmd {
 			Message:        text,
 			IdempotencyKey: idemKey,
 			Skills:         skills,
+			Attachments:    files,
 		})
 		if err != nil {
-			return chatSentMsg{err: err}
+			return chatSentMsg{err: err, files: attachmentNames(files)}
 		}
 		return chatSentMsg{runID: result.RunID}
 	}
@@ -1702,7 +1710,7 @@ func (m *chatModel) cancelTurn() tea.Cmd {
 	b := m.backend
 	sessionKey := m.sessionKey
 	runID := m.runID
-	m.pendingMessages = nil
+	m.clearQueue()
 	m.runID = ""
 	m.sending = false
 	// Stop streaming immediately so the spinner stops.
@@ -1767,8 +1775,7 @@ func (m *chatModel) drainQueueOpt(refresh bool) tea.Cmd {
 		return nil
 	}
 
-	text := m.pendingMessages[0]
-	m.pendingMessages = m.pendingMessages[1:]
+	text, files := m.dequeueMessage()
 	// The queued-message footer just shrank by one; reflow so the viewport
 	// reclaims that row whichever send path we take below.
 	m.applyLayout()
@@ -1803,14 +1810,14 @@ func (m *chatModel) drainQueueOpt(refresh bool) tea.Cmd {
 			sent = expanded
 		}
 	}
-	m.appendMessage(chatMessage{role: "user", content: text})
+	m.appendMessage(chatMessage{role: "user", content: text, attachments: attachmentNames(files)})
 	m.resetToolActivity()
 	m.appendMessage(chatMessage{role: "assistant", streaming: true, awaitingDelta: true})
 	if ar := m.activeRoutine; ar != nil && ar.logger != nil {
 		ar.logger.WriteUser(text)
 	}
 	m.updateViewport()
-	return tea.Batch(m.sendMessage(sent), m.ensureSpinnerTicking())
+	return tea.Batch(m.sendMessage(sent, files...), m.ensureSpinnerTicking())
 }
 
 func (m *chatModel) setSize(w, h int) {
@@ -2018,6 +2025,9 @@ func (m chatModel) cursorOffset() (x, y int, ok bool) {
 	if s := m.renderErrorNotifications(); s != "" {
 		rows += renderedLines(s)
 	}
+	if s := m.renderStagedFiles(); s != "" {
+		rows += renderedLines(s)
+	}
 	if s := m.renderNavConfirm(); s != "" {
 		rows += renderedLines(s)
 	}
@@ -2185,6 +2195,9 @@ func (m chatModel) View() string {
 	}
 	if errorNotifications != "" {
 		parts = append(parts, errorNotifications)
+	}
+	if staged := m.renderStagedFiles(); staged != "" {
+		parts = append(parts, staged)
 	}
 	if navConfirm != "" {
 		parts = append(parts, navConfirm)

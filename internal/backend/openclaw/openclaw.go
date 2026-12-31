@@ -105,7 +105,14 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
 	if catalog := b.takePendingCatalog(sessionKey, params.Skills); catalog != "" {
 		message = catalog + "\n" + message
 	}
-	return b.client.ChatSend(ctx, sessionKey, message, params.IdempotencyKey)
+	if len(params.Attachments) == 0 {
+		return b.client.ChatSend(ctx, sessionKey, message, params.IdempotencyKey)
+	}
+	attachments, err := encodeAttachments(params.Attachments)
+	if err != nil {
+		return nil, fmt.Errorf("encode attachments: %w", err)
+	}
+	return b.client.ChatSendWithAttachments(ctx, sessionKey, message, params.IdempotencyKey, attachments)
 }
 
 // takePendingCatalog returns the System:-prefixed catalog block to

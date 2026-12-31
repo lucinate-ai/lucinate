@@ -165,6 +165,7 @@ type completionContext struct {
 	cursorByte int
 	prefix     string
 	candidates []string
+	exactCase  bool // candidates are file paths, so case is significant
 }
 
 // completionAtCursor returns the active completion context at the
@@ -174,6 +175,16 @@ type completionContext struct {
 func (m *chatModel) completionAtCursor() (completionContext, bool) {
 	value := m.textarea.Value()
 	cursorByte := textareaCursorByteOffset(&m.textarea)
+	// Ahead of slash commands: an absolute path starts with "/" too.
+	if start, prefix, ok := findAttachArgAt(value, cursorByte); ok {
+		return completionContext{
+			start:      start,
+			cursorByte: cursorByte,
+			prefix:     prefix,
+			candidates: m.matchingPaths(prefix),
+			exactCase:  true,
+		}, true
+	}
 	if start, prefix, ok := findSlashTokenAt(value, cursorByte); ok {
 		return completionContext{
 			start:      start,
@@ -291,6 +302,9 @@ func (m *chatModel) handleCompletionTab(ctx completionContext) {
 	}
 
 	lcp := longestCommonPrefixFold(ctx.candidates)
+	if ctx.exactCase {
+		lcp = longestCommonPathPrefix(ctx.candidates)
+	}
 	if len(lcp) > len(ctx.prefix) {
 		newValue := value[:ctx.start] + lcp + value[ctx.cursorByte:]
 		setTextareaToValueWithCursor(&m.textarea, newValue, ctx.start+len(lcp))
@@ -405,6 +419,7 @@ func (m *chatModel) applyLayout() {
 	h -= m.toolStripHeight()
 	h -= m.pendingHeight()
 	h -= m.navConfirmHeight()
+	h -= m.stagedFilesHeight()
 	h -= m.askPanelHeight()
 	if h < 1 {
 		h = 1

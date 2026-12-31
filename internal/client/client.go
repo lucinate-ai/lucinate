@@ -588,6 +588,21 @@ func (c *Client) CreateSession(ctx context.Context, agentID, key string) (string
 
 // ChatSend sends a chat message and returns the initial ack.
 func (c *Client) ChatSend(ctx context.Context, sessionKey, message, idemKey string) (*protocol.ChatSendResult, error) {
+	return c.ChatSendWithAttachments(ctx, sessionKey, message, idemKey, nil)
+}
+
+// attachmentSendTimeout replaces defaultRPCTimeout for a send carrying
+// files: the upload and the gateway's staging both take longer.
+const attachmentSendTimeout = 5 * time.Minute
+
+// ChatSendWithAttachments sends a message with the files in the
+// chat.send `attachments` array.
+func (c *Client) ChatSendWithAttachments(ctx context.Context, sessionKey, message, idemKey string, attachments json.RawMessage) (*protocol.ChatSendResult, error) {
+	if _, ok := ctx.Deadline(); !ok && len(attachments) > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, attachmentSendTimeout)
+		defer cancel()
+	}
 	gw, ctx, cancel, err := c.rpc(ctx)
 	if err != nil {
 		return nil, err
@@ -597,6 +612,7 @@ func (c *Client) ChatSend(ctx context.Context, sessionKey, message, idemKey stri
 		SessionKey:     sessionKey,
 		Message:        message,
 		IdempotencyKey: idemKey,
+		Attachments:    attachments,
 	})
 }
 
@@ -746,6 +762,19 @@ func (c *Client) GatewayHealth(ctx context.Context) (*protocol.HealthEvent, erro
 		return nil, fmt.Errorf("parse health: %w", err)
 	}
 	return &h, nil
+}
+
+// HelloMaxPayload returns the largest WebSocket frame the gateway said it
+// accepts, or 0 if not connected or unreported.
+func (c *Client) HelloMaxPayload() int {
+	gw, err := c.currentGW()
+	if err != nil {
+		return 0
+	}
+	if h := gw.Hello(); h != nil {
+		return h.Policy.MaxPayload
+	}
+	return 0
 }
 
 // HelloUptimeMs returns the gateway uptime in milliseconds from the connect
