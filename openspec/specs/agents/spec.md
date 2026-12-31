@@ -264,12 +264,7 @@ SHALL stay open with the error shown.
 
 ### Requirement: Deleting an agent
 
-Pressing `d` SHALL enter `subStateConfirmDelete`, gated by `Capabilities.AgentManagement`, with
-a loud view. `confirm-delete` SHALL only be emitted once the typed name matches; `tab`
-SHALL flip `m.keepFiles` (default keep files); Esc SHALL trigger `cancel-delete`.
-`agentDeletedMsg` SHALL carry the result: success SHALL enter a syncing retry as for create; on
-error `pendingDeleteName` SHALL be preserved and `deleteErr` SHALL surface inline. Keystrokes
-SHALL be ignored while `m.deleting` is true.
+Pressing `d` SHALL enter `subStateConfirmDelete`, gated by `Capabilities.AgentManagement`, with a loud view. `confirm-delete` SHALL be emitted only once the name matches; `tab` SHALL flip `m.keepFiles` (default keep files); Esc SHALL trigger `cancel-delete`. `agentDeletedMsg` SHALL carry the result: success SHALL enter the create syncing retry; on other errors `pendingDeleteName` SHALL be preserved and `deleteErr` SHALL surface inline. Keystrokes SHALL be ignored while `m.deleting` is true.
 
 #### Scenario: Confirm-delete view is deliberately loud
 
@@ -331,7 +326,7 @@ SHALL be ignored while `m.deleting` is true.
 
 #### Scenario: Delete fails
 
-- **WHEN** `agentDeletedMsg` reports an error
+- **WHEN** `agentDeletedMsg` reports an error other than `backend.ErrAgentDeletionCleanupPending`
 - **THEN** `pendingDeleteName` is preserved for retry without retyping and `deleteErr` surfaces inline
 - **AND** keystrokes are ignored while `m.deleting` is true because the network call has already
   left
@@ -357,3 +352,41 @@ SHALL be ignored while `m.deleting` is true.
 - **WHEN** `DeleteAgent` is nonetheless reached
 - **THEN** it returns a clear error pointing at `hermes profile delete`
 - **AND** the user shouldn't reach it because of the UI gate; the reject is defensive
+
+### Requirement: Pending agent deletion cleanup
+
+An OpenClaw delete refused as `backend.ErrAgentDeletionCleanupPending` means the agent was removed but the gateway could not finish removing stored conversations. The picker SHALL report that outcome, hide the name input and files toggle, expose `finish-cleanup` on Enter and `cancel-delete` on Esc reusing the original ID and files choice, ignore actions and keystrokes while finish-cleanup or its sync is in flight, and never retry automatically or claim a restart will finish cleanup.
+
+#### Scenario: OpenClaw delete reports pending cleanup
+
+- **GIVEN** the gateway removed the agent from its configuration but could not finish cleaning up its stored sessions
+- **WHEN** `DeleteAgent` returns a refusal containing `deletion cleanup is still pending` together with either `removed from configuration` or `no longer configured`
+- **THEN** the OpenClaw backend wraps the error as `backend.ErrAgentDeletionCleanupPending`, preserving the original error chain
+- **AND** the picker shows `"<name>" was deleted`, `The gateway could not finish removing its stored conversations.`, and `Cleanup is pending.` instead of rendering the raw refusal as an ordinary delete error
+
+#### Scenario: Finish cleanup repeats the original request
+
+- **GIVEN** the picker is in the pending-cleanup state
+- **WHEN** the user presses Enter
+- **THEN** `finish-cleanup` calls `DeleteAgent` with the original agent ID and unchanged files choice
+- **AND** the name input, files toggle, and ordinary `confirm-delete` action are unavailable, while Esc remains available as Close
+
+#### Scenario: Finish cleanup is still pending
+
+- **GIVEN** the user has already requested finish-cleanup
+- **WHEN** the same classified pending-cleanup response returns
+- **THEN** the picker says `The gateway still has not finished removing its stored conversations.` and `Cleanup is still pending.`
+- **AND** `finish-cleanup` remains available, with no automatic retry or lucinate restart instruction
+
+#### Scenario: Finish cleanup succeeds
+
+- **WHEN** the finish-cleanup `DeleteAgent` call succeeds
+- **THEN** the picker enters the existing syncing retry and loads the list when the deleted agent is absent
+- **AND** the pending-cleanup state is cleared with the other delete-form state
+
+#### Scenario: Finish cleanup fails differently
+
+- **GIVEN** the picker is in the pending-cleanup state
+- **WHEN** finish-cleanup returns an error other than `backend.ErrAgentDeletionCleanupPending`
+- **THEN** the pending-cleanup outcome remains visible and the new error is shown inline
+- **AND** the picker does not revert to the not-yet-deleted confirmation
