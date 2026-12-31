@@ -93,12 +93,11 @@ System:   - review: Perform a code review
 
 ### Requirement: Skill activation and reference expansion
 
-A `/skill-name` token SHALL be recognised case-insensitively at the start of a message or mid-prose
-after whitespace. `handleSlashCommand()` SHALL return `(false, nil)` when the first token names a known
-skill; unknown non-built-in slashes SHALL still produce an error. The send path SHALL run
-`expandSkillReferences(text, skills)` before dispatch, per the envelope rules below. The chat
-row SHALL show the user-typed text; `stripLocalAgentSkillBlocks` SHALL elide skill blocks on history
-restore.
+A `/skill-name` token SHALL be recognised case-insensitively at the start of a message or after
+whitespace. `handleSlashCommand()` SHALL return `(false, nil)` for a known skill; a non-built-in
+slash that is neither a skill nor a backend command SHALL error. The send path SHALL run
+`expandSkillReferences(text, skills)` before dispatch. The chat row SHALL show the typed text;
+`stripLocalAgentSkillBlocks` SHALL elide skill blocks on history restore.
 
 #### Scenario: Skill token recognition
 
@@ -115,7 +114,7 @@ restore.
 
 #### Scenario: Unknown slash command
 
-- **GIVEN** a `/`-prefixed token that is neither a built-in nor a known skill
+- **GIVEN** a `/`-prefixed token that is not a built-in, a known skill or a backend command
 - **WHEN** `handleSlashCommand()` processes it
 - **THEN** an error system message is produced
 

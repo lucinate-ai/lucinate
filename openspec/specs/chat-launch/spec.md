@@ -161,7 +161,11 @@ The system SHALL treat `--message` as a single first-turn override, not a script
 
 ### Requirement: No slash-command parsing on auto-submit
 
-The auto-submitted message SHALL drain through `drainQueue`, not the textarea's Enter handler. `drainQueue` recognises `!` and `!!` exec prefixes and does skill-reference expansion, but it SHALL NOT dispatch slash commands. A message of `/sessions` is sent to the agent as the literal string `/sessions`, not routed to the sessions browser. Scripted workflows that want slash-command effects SHALL call the corresponding RPC directly — the same advice as `send`.
+The auto-submitted message SHALL drain through `drainQueue`, not the Enter handler. It recognises
+`!` and `!!` and expands skill references, but SHALL NOT dispatch slash commands for that message:
+`/sessions` is sent to the agent literally. A backend command the user queued during a turn SHALL
+still run as a command. Scripted workflows that want slash-command effects SHALL call the
+corresponding RPC directly.
 
 #### Scenario: Slash command sent as a literal string
 - **GIVEN** an auto-submitted message of `/sessions`
