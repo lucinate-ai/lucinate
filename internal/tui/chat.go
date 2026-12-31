@@ -100,8 +100,9 @@ func connectionBadge(s ConnStateMsg) string {
 // applyConnState updates the chat view in response to a connection-state
 // transition: stores the new state, and on Connected→non-Connected
 // transitions during a streaming reply, clears the stale streaming
-// placeholder so the input is usable again.
-func (m *chatModel) applyConnState(next ConnStateMsg) {
+// placeholder so the input is usable again. On reconnect it returns the
+// command that restores the session event subscription.
+func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
 	prev := m.connState
 	m.connState = next
 
@@ -129,6 +130,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) {
 				content: "Reconnected to gateway.",
 			})
 			m.updateViewport()
+			return m.subscribeSessionEvents()
 		}
 	case client.StatusAuthFailed:
 		errLine := "Reconnect failed: gateway rejected the device token. Quit (Ctrl+C) and restart to re-authenticate."
@@ -138,6 +140,7 @@ func (m *chatModel) applyConnState(next ConnStateMsg) {
 		m.appendMessage(chatMessage{role: "system", errMsg: errLine})
 		m.updateViewport()
 	}
+	return nil
 }
 
 const inputHeight = 3
@@ -163,6 +166,8 @@ type chatModel struct {
 	agentName          string
 	sending            bool
 	runID              string          // active run ID for cancellation
+	ownRunID           string          // run ID of this client's latest send; see isForeignRun
+	liveSeq            uint64          // newest scheduled live history read; see live.go
 	finalisedRuns      finalisedRunSet // bounded LRU of run IDs we have already finalised; chat events still bearing one of these IDs are stale duplicates emitted by the gateway after final and must not corrupt the next run's placeholder
 	gen                uint64          // generation counter stamped onto every newly-appended chatMessage; bumped after each turn finalises so the just-finalised turn can be replaced by a server-canonical refresh while the next turn's live state survives the merge
 	pendingMessages    []string
@@ -638,6 +643,7 @@ func (m chatModel) Init() tea.Cmd {
 		m.loadAgentNames(),
 		loadRoutineNames(),
 		m.loadCronNames(),
+		m.subscribeSessionEvents(),
 	)
 }
 
@@ -1042,6 +1048,9 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 		// fresh prompt-token snapshot so the % keeps up with the
 		// session's current context size.
 		return m, tea.Batch(m.loadStats(), m.loadContextUsage())
+
+	case liveSubscribedMsg, liveSyncMsg, liveHistoryMsg:
+		return m, m.handleLiveMsg(msg)
 
 	case askAnsweredMsg:
 		if msg.err != nil {
@@ -1678,8 +1687,9 @@ func (m *chatModel) sendMessage(text string) tea.Cmd {
 	sessionKey := m.sessionKey
 	b := m.backend
 	skills := m.catalogParams()
+	idemKey := fmt.Sprintf("lucinate-%d", time.Now().UnixNano())
+	m.ownRunID = idemKey
 	return func() tea.Msg {
-		idemKey := fmt.Sprintf("lucinate-%d", time.Now().UnixNano())
 		result, err := b.ChatSend(context.Background(), sessionKey, backend.ChatSendParams{
 			Message:        text,
 			IdempotencyKey: idemKey,

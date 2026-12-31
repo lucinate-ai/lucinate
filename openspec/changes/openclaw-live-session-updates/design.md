@@ -45,7 +45,7 @@ tool activity or approval prompts for such runs.
   the gateway emits many of these; `session.message` already covers new content.
   Model changes are read from the payload either way.
 - **Run ownership.** A `chat` or tool event is foreign when its run ID is not
-  this client's, unless the client is still waiting for a reply after its own
+  this client's, unless a placeholder is still waiting after the client's own
   run ended empty, in which case it adopts the run that carries the reply.
 
 ## Risks / Trade-offs
