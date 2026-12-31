@@ -8,8 +8,8 @@ The behaviour below was read from the OpenClaw 2026.12.23 gateway.
 - The connection that raised an exec approval is excluded from its `requested` event, but the
   approval is still returned to it by `exec.approval.list`.
 - Payloads are `{id, request, createdAtMs, expiresAtMs}`; the session key is inside `request`.
-- `resolved` is broadcast on a decision. No `removed` event is broadcast by the gateway, and a
-  client cannot rely on an event for expiry.
+- `resolved` is broadcast on a decision, and on expiry as `deny`. No `removed` event is broadcast
+  by the gateway, and a client that was disconnected at the time gets neither.
 - The SDK delivers each event on its own goroutine, so order is not guaranteed.
 
 ## Decisions

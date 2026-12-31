@@ -21,6 +21,14 @@ with `"allow-once"` — but the race here is the whole point of the design, and 
   waiting for the asynchronous `exec.finished` event — because no event is coming for a request
   that never ran.
 
+## `!!` and the approval panel
+
+The TUI also answers approvals raised by agents (see the `chat-ux` spec), which `!!` must stay out
+of. The gateway never sends a connection its own request, and the client leaves it out of list
+results while it is in flight. In the other direction, a `deny` seen on
+`exec.approval.resolved` fails the pending `!!` row only when that approval was never offered to
+the chat, so denying an agent's request does not fail an unrelated command.
+
 ## "running on gateway..." is a placeholder, not the result
 
 Remote output arrives asynchronously via the `exec.finished` event, well after the submit call

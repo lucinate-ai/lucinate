@@ -173,6 +173,12 @@ func eventBelongsToSession(evKey, sessionKey, agentID string) bool {
 func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 	slog.Debug("raw event", "name", ev.EventName, "payload_len", len(ev.Payload))
 
+	// Approval events nest their session key in the request, and those of
+	// other sessions are announced rather than dropped.
+	if approval, ok := backend.DecodeApprovalEvent(ev); ok {
+		return m.handleApprovalEvent(approval)
+	}
+
 	// Drop events scoped to a different session before any handler runs.
 	// Events without a sessionKey (or with an empty one) fall through.
 	if key := extractEventSessionKey(ev.Payload); !eventBelongsToSession(key, m.sessionKey, m.agentID) {
@@ -204,27 +210,6 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 		}
 		m.updateViewport()
 		return m.drainQueueSkipRefresh()
-
-	case "exec.approval.resolved":
-		var resolved protocol.ExecApprovalResolvedEvent
-		if err := json.Unmarshal(ev.Payload, &resolved); err != nil {
-			slog.Debug("exec.approval.resolved parse error", "err", err)
-			return nil
-		}
-		slog.Debug("exec approval resolved", "id", resolved.ID, "decision", resolved.Decision)
-		if resolved.Decision == "deny" {
-			if len(m.messages) > 0 {
-				last := &m.messages[len(m.messages)-1]
-				if last.role == "system" && last.content == "running on gateway..." {
-					last.content = ""
-					last.errMsg = "command execution denied"
-				}
-			}
-			m.updateViewport()
-			return m.drainQueueSkipRefresh()
-		}
-		// "allow-once" / "allow-always" → exec.finished will follow.
-		return nil
 
 	case protocol.EventExecDenied:
 		var denied protocol.ExecDenied
@@ -576,19 +561,27 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
 		return nil
 	}
 	if ad.Kind == "cancel" {
-		// The gateway withdrew the ask (request.cancel): close its panel.
-		if m.ask != nil && (ad.RequestID == "" || m.ask.requestID == ad.RequestID) {
-			m.ask = nil
-			m.applyLayout()
-			m.updateViewport()
-		}
+		// The gateway withdrew the ask (request.cancel): drop it, on screen
+		// or still queued. Without an id it means the one on screen.
+		shown := m.ask
+		m.removeAsks(func(p *pendingAsk) bool {
+			if p.approval != nil {
+				return false
+			}
+			if ad.RequestID == "" {
+				return p == shown
+			}
+			return p.requestID == ad.RequestID
+		})
+		m.applyLayout()
+		m.updateViewport()
 		return nil
 	}
 	if ad.RequestID == "" && ad.Token == "" {
 		return nil
 	}
 	slog.Debug("ask event", "kind", ad.Kind, "request_id", ad.RequestID, "token", ad.Token, "session", ad.SessionKey)
-	m.ask = &pendingAsk{
+	m.enqueueAsk(&pendingAsk{
 		sessionKey:  ad.SessionKey,
 		requestID:   ad.RequestID,
 		token:       ad.Token,
@@ -598,7 +591,7 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
 		command:     ad.Command,
 		description: ad.Description,
 		cwd:         ad.Cwd,
-	}
+	})
 	m.applyLayout()
 	m.updateViewport()
 	return nil

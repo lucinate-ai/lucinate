@@ -4,7 +4,8 @@
 
 The chat view SHALL show each exec or plugin approval of its session in the ask panel, naming what
 is asked: the command, directory and any gateway warning for exec; the title, description, tool,
-plugin and severity for a plugin. Approvals carrying no session key SHALL be shown too.
+plugin and severity for a plugin. Approvals carrying no session key SHALL be shown too. The
+transcript line recording an answer SHALL name the request answered.
 
 #### Scenario: Exec approval requested
 
