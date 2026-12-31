@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.1] - 2026-12-31
+### Changed
+- build(deps): bump charm.land/bubbletea/v2 from 2.3.0 to 2.4.1
+- build(deps): bump github.com/charmbracelet/x/ansi from 0.12.0 to 0.12.1 in the charmbracelet group
+- build(deps): bump github.com/charmbracelet/x/ansi from 0.12.1 to 0.12.2 in the charmbracelet group
+- build(deps): bump golang.org/x/mod from 0.43.0 to 0.44.0 in the golang group
+
+### Fixed
+- fix(rpc): return a dispatched response when the connection closes
+- fix: report pending agent deletion cleanup
+
 ## [1.29.0] - 2026-12-13
 ### Added
 - feat(tui): return esc to the view the chat was opened from
