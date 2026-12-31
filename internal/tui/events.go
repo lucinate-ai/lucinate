@@ -245,6 +245,9 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 
 	case protocol.EventAgent:
 		return m.handleAgentEvent(ev)
+
+	case eventSessionMessage, eventSessionsChanged:
+		return m.handleSessionEvent(ev)
 	}
 
 	if ev.EventName != protocol.EventChat {
@@ -277,6 +280,14 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 	// run.
 	if m.finalisedRuns.contains(chatEv.RunID) {
 		slog.Debug("stale event ignored for finalised run", "run_id", chatEv.RunID)
+		return nil
+	}
+
+	if m.isForeignRun(chatEv.RunID) {
+		switch chatEv.State {
+		case "final", "error", "aborted":
+			return m.scheduleLiveSync()
+		}
 		return nil
 	}
 
@@ -330,6 +341,9 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 		if !finalised {
 			// Empty ack from gateway — the real response hasn't arrived yet.
 			slog.Debug("final ignored: no streaming assistant message")
+			if chatEv.RunID == m.ownRunID && len(chatEv.Message) == 0 {
+				m.ownRunID = ""
+			}
 			return nil
 		}
 		// Capture the merge boundary *before* bumping so the just-
@@ -493,6 +507,9 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
 		return m.handleAskEvent(agentEv)
 	case "tool":
 	default:
+		return nil
+	}
+	if m.isForeignRun(agentEv.RunID) {
 		return nil
 	}
 

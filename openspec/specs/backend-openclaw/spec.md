@@ -137,3 +137,21 @@ The check-and-mark SHALL be mutex-guarded so two concurrent sends on the same se
 - **GIVEN** `agentID` and `sessionKey` arguments
 - **WHEN** `Status` runs
 - **THEN** both are ignored, because OpenClaw's per-session state lives on the gateway and is already reflected in the health snapshot
+
+### Requirement: Session event subscription
+
+The OpenClaw backend SHALL subscribe the connection to gateway session events
+when a chat opens. Because a subscription ends with its connection, the backend
+MUST subscribe again after a reconnect.
+
+#### Scenario: Chat opens
+
+- **WHEN** a chat is opened on an OpenClaw connection
+- **THEN** the connection subscribes to session events
+
+#### Scenario: Reconnect
+
+- **GIVEN** an open chat whose gateway connection dropped
+- **WHEN** the connection is re-established
+- **THEN** the connection subscribes again
+- **AND** the transcript picks up messages added while it was away

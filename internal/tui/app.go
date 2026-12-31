@@ -737,9 +737,21 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 			return nil
 		}
 
+	case liveSubscribedMsg, liveSyncMsg, liveHistoryMsg:
+		// The chat stays current while another view is open.
+		var cmd tea.Cmd
+		m.chatModel, cmd = m.chatModel.Update(msg)
+		return m, cmd
+
+	case GatewayEventMsg:
+		if m.state != viewChat && (msg.EventName == eventSessionMessage || msg.EventName == eventSessionsChanged) {
+			var cmd tea.Cmd
+			m.chatModel, cmd = m.chatModel.Update(msg)
+			return m, cmd
+		}
+
 	case ConnStateMsg:
-		m.chatModel.applyConnState(msg)
-		return m, nil
+		return m, m.chatModel.applyConnState(msg)
 
 	case tea.FocusMsg:
 		m.chatModel.terminalFocused = true
@@ -873,15 +885,19 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		// If a transcript replaced the live chat during this excursion,
 		// restore the chat the user opened the crons list from so esc
 		// lands them back on the screen they came from.
+		var resync tea.Cmd
 		if m.cronsReturnValid {
 			m.chatModel = m.cronsReturnChat
 			m.cronsReturnChat = chatModel{}
 			m.cronsReturnValid = false
 			m.chatModel.setSize(m.width, m.height)
 			m.chatModel.updateViewport()
+			// Events and reconnects missed while the transcript stood in:
+			// subscribing again also re-reads history.
+			resync = m.chatModel.subscribeSessionEvents()
 		}
 		m.state = m.cronsReturn
-		return m, nil
+		return m, resync
 
 	case showRoomsMsg:
 		m.roomsModel.Close()

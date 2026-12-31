@@ -65,6 +65,28 @@ Tests pin the contract: `TestMergeHistoryRefresh_PreservesLiveTail`,
 `TestMergeHistoryRefresh_NoLiveTail`, `TestHandleEvent_FinalBumpsGen`,
 `TestHandleEvent_FinalEmptyAckDoesNotBumpGen`. Treat them as a regression fence.
 
+## Live updates: events trigger, history decides
+
+Spec: [chat-ux](../openspec/specs/chat-ux/spec.md) (live updates). Code: `internal/tui/live.go`.
+
+A session can change under an open chat: another client, a cron job, a heartbeat or a channel. The
+gateway's `session.message` and `sessions.changed` events only ever schedule a `chat.history` read, so
+what appears live is what a reload would show. Building rows from event payloads would mean a second
+copy of the history filtering and rendering rules.
+
+Pitfalls:
+
+- **`sessions.subscribe`, not the per-session subscription.** Only the roster subscription delivers
+  `sessions.changed`, and it already includes `session.message`. It ends with the WebSocket, so it is
+  repeated after a reconnect.
+- **This refresh has its own merge.** `mergeHistoryRefresh` drops system rows older than the turn
+  boundary. That is fine after your own turn and wrong for a refresh you did not cause, which would
+  wipe `/help` output while you read it.
+- **Never refresh mid-turn.** History can already hold parts of the reply that is still streaming.
+- **A send can finish empty.** A message sent while another run is active may be folded into it: your
+  run ends with an empty `final` and the reply arrives under the other run ID. The client ignores
+  runs it did not start, *except* while a placeholder is left waiting like this.
+
 ## Per-agent header colour: why it's keyed on the agent ID
 
 The header background override is stored against the agent ID under
