@@ -207,11 +207,16 @@ func (m *chatModel) agentNameHint(value string, cursorByte int) (token, suffix s
 // (including the leading '/'), suffix is the remainder that Tab would insert.
 // Both are empty when no hint applies.
 func (m *chatModel) slashCommandHint(value string, cursorByte int) (token, suffix string) {
-	_, prefix, ok := findSlashTokenAt(value, cursorByte)
+	start, prefix, ok := findSlashTokenAt(value, cursorByte)
 	if !ok {
 		return "", ""
 	}
 	match := m.completeSlashCommand(prefix)
+	if match == "" && strings.TrimSpace(value[:start]) == "" {
+		if backendMatches := m.matchingBackendCommands(prefix); len(backendMatches) > 0 {
+			match = backendMatches[0]
+		}
+	}
 	if match == "" || match == strings.ToLower(prefix) {
 		return "", ""
 	}
@@ -362,6 +367,7 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) 
 		if len(m.skills) > 0 {
 			helpText += fmt.Sprintf("\n\n%d agent skill(s) available — type /skills to list", len(m.skills))
 		}
+		helpText += m.backendCommandHelp()
 		m.appendMessage(chatMessage{
 			role:    "system",
 			content: helpText,
@@ -485,8 +491,8 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) 
 
 	// Slash-prefixed input that isn't a built-in: if the first token names a
 	// known skill, delegate to the regular send path so expandSkillReferences
-	// wraps it in a <local-agent-skill> envelope. Otherwise emit an
-	// unknown-command error.
+	// wraps it in a <local-agent-skill> envelope. Otherwise forward it when
+	// the backend provides it, and emit an unknown-command error when not.
 	if strings.HasPrefix(command, "/") {
 		firstToken := command
 		if idx := strings.IndexByte(command, ' '); idx >= 0 {
@@ -497,6 +503,17 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) 
 			if strings.EqualFold(s.Name, name) {
 				return false, nil
 			}
+		}
+
+		// A built-in typed with arguments it does not take stays local.
+		token := commandToken(command)
+		if _, ok := m.backend.(backend.CommandBackend); ok && !m.ownsSlashToken(token) {
+			if m.hasBackendCommand(token) {
+				return true, m.submitBackendCommand(text)
+			}
+			// The catalogue may still be loading or be out of date, so
+			// read it again before calling the command unknown.
+			return true, m.loadBackendCommands(text)
 		}
 
 		m.appendMessage(chatMessage{

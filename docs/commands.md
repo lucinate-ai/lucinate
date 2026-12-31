@@ -7,6 +7,25 @@ pattern, and the navigation gate are all captured there as requirements and
 scenarios. This file keeps the hard-won lessons, pitfalls, and design rationale behind those
 commands: the "why it works this odd way" that the spec's requirements don't dwell on.
 
+## Backend commands: two reply shapes, one placeholder
+
+Backends that implement `backend.CommandBackend` have their commands forwarded by
+`internal/tui/backendcommands.go`. The reply arrives either as chat events (`RunID` set) or
+whole in the RPC result, and both settle the same assistant placeholder a message uses, so
+deltas, errors, aborts and disconnects need no second code path.
+
+A command that starts no agent run sends a `final` with no delta before it, which the turn
+path ignores. `handleBackendCommandEvent` takes exactly that case and passes everything else
+through. History is not refreshed afterwards: a gateway can send the requester private text
+live and persist a redacted copy, so a refresh would replace the reply before it was read.
+
+The run id is recorded before the command is sent, because the terminal event can reach the
+update loop before the acknowledgement does.
+
+A token missing from the loaded catalogue triggers one more listing before `unknown command`
+is shown, which covers a catalogue still loading, a failed load and a plugin added
+mid-session. Unknown slash input is never sent to the model.
+
 ## `model not allowed`: patch with the qualified reference
 
 Both switch paths — the `/model <name>` command and the picker (opened by bare `/model`, or

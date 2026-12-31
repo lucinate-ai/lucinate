@@ -48,6 +48,8 @@ func (e *UpgradeError) Error() string {
 type RPCError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	// Data carries the gateway's structured detail, when it sends any.
+	Data json.RawMessage `json:"data,omitempty"`
 }
 
 func (e *RPCError) Error() string {
