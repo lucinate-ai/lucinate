@@ -224,7 +224,7 @@ func TestFetchHistory_StringContentTurn(t *testing.T) {
 		},
 	}
 
-	msgs, err := fetchHistory(fb, "sess", nil, 50)
+	msgs, err := fetchHistory(fb, "sess", nil, 50, nil)
 	if err != nil {
 		t.Fatalf("fetchHistory returned error: %v", err)
 	}
@@ -255,7 +255,7 @@ func TestFetchHistory_MixedStringAndBlockTurns(t *testing.T) {
 		},
 	}
 
-	msgs, err := fetchHistory(fb, "sess", nil, 50)
+	msgs, err := fetchHistory(fb, "sess", nil, 50, nil)
 	if err != nil {
 		t.Fatalf("fetchHistory returned error: %v", err)
 	}

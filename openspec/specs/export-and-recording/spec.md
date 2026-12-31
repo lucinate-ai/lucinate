@@ -261,3 +261,14 @@ Two recordings or exports started inside the same UTC second to the same session
 - **WHEN** the recorder tests run
 - **THEN** they exercise header layout, dedup across refreshes, role/streaming filters, raw-vs-rendered fidelity, the export round-trip, routine extraction, path sanitisation, filename shape, and signature distinctness
 - **AND** they use `config.SetDataDir(t.TempDir())` so the user's real `~/.lucinate` is untouched
+
+### Requirement: Transcripts carry capped messages whole
+
+`/export` and `/record` SHALL write the whole text of a message the gateway capped in history
+whenever the chat view has it.
+
+#### Scenario: Export after a long reply
+
+- **GIVEN** a reply longer than the gateway's history cap
+- **WHEN** `/export` is run after the post-turn refresh
+- **THEN** the transcript holds the whole reply
