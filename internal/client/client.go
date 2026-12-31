@@ -57,6 +57,10 @@ type Client struct {
 	// each Reconnect attempt.
 	connectTimeout time.Duration
 
+	// approvals advertises the approval capabilities; see EnableApprovals.
+	approvals bool
+	// ownExec holds the IDs of ExecRequest calls not yet resolved.
+	ownExec map[string]bool
 }
 
 // SetConnectTimeout sets the WebSocket connect/handshake deadline used
@@ -346,7 +350,7 @@ func (c *Client) buildOptions() ([]gateway.Option, error) {
 		}),
 		gateway.WithRole(protocol.RoleOperator),
 		gateway.WithScopes(operatorScopes()...),
-		gateway.WithCaps(protocol.ClientCapToolEvents),
+		gateway.WithCaps(c.caps()...),
 		gateway.WithOnEvent(func(ev protocol.Event) {
 			select {
 			case c.events <- ev:
@@ -673,15 +677,24 @@ func (c *Client) ExecRequest(ctx context.Context, command, sessionKey string) (*
 	}
 	defer cancel()
 	twoPhase := true
-	return gw.ExecApprovalRequest(ctx, protocol.ExecApprovalRequestParams{
+	id := newExecApprovalID()
+	c.trackOwnExec(id, true)
+	result, err := gw.ExecApprovalRequest(ctx, protocol.ExecApprovalRequestParams{
+		ID:         id,
 		Command:    command,
 		SessionKey: &sessionKey,
 		TwoPhase:   &twoPhase,
 	})
+	// With no decision yet the caller follows up with ExecResolve.
+	if err != nil || result.Decision != nil {
+		c.trackOwnExec(id, false)
+	}
+	return result, err
 }
 
 // ExecResolve approves or denies a pending exec approval.
 func (c *Client) ExecResolve(ctx context.Context, id, decision string) (*protocol.ExecApprovalResolveResult, error) {
+	defer c.trackOwnExec(id, false)
 	gw, ctx, cancel, err := c.rpc(ctx)
 	if err != nil {
 		return nil, err
