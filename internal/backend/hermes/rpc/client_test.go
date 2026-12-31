@@ -526,3 +526,28 @@ func TestReadLoop_NewlineBatchedFrames(t *testing.T) {
 		}
 	}
 }
+
+// A response the server sends just before closing the connection is
+// still a response. The read loop dispatches the frame and then closes
+// done; Call must return the dispatched result rather than ErrClosed.
+func TestCall_ResponseBeforeCloseIsReturned(t *testing.T) {
+	for i := range 25 {
+		wsURL := fakeServer(t, func(conn *websocket.Conn) {
+			id, _, _ := readReq(t, conn)
+			_ = respond(conn, id, map[string]string{"ok": "yes"})
+			_ = conn.WriteMessage(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+		})
+		c := dialT(t, wsURL)
+		var out struct {
+			OK string `json:"ok"`
+		}
+		if err := c.Call(context.Background(), "test.echo", nil, &out); err != nil {
+			t.Fatalf("iteration %d: Call after response-then-close: %v", i, err)
+		}
+		if out.OK != "yes" {
+			t.Fatalf("iteration %d: out = %+v, want ok=yes", i, out)
+		}
+		_ = c.Close()
+	}
+}
