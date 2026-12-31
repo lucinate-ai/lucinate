@@ -73,6 +73,21 @@ Other things learnt from the gateway that the code relies on:
   which device raised the request.
 - The list and plugin RPCs have no typed methods in the pinned SDK and go through `gw.Send`.
 
+## Questions: a scope, no capability
+
+`question.requested` / `question.resolved` reach a connection holding `operator.questions`, which
+`operator.admin` implies; one with only `operator.write` sees just the questions of its own
+session-scoped runs. No client capability is involved, so there is nothing to opt into and no
+scope is added to the default set.
+
+- A request is answered as a whole (`question.resolve` with every question ID) or cancelled. A
+  second answer is refused, which the adapter reports as `backend.ErrQuestionGone`.
+- The only secret questions the gateway accepts are bound to its secret store (`secretStore`);
+  raising one needs `operator.admin`.
+- Expiry arrives as `resolved` with `expired`, so there is no local timer: unlike an approval, a
+  lapsed question cannot be mistaken for a decision.
+- There are no typed question methods in the pinned SDK; they go through `gw.Send`.
+
 ## Health-fetch failure surfaces, it doesn't swallow
 
 If the `/health` fetch fails, `Status` still returns a populated payload with `Gateway.Health =

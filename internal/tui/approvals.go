@@ -367,18 +367,24 @@ func (m *chatModel) askBlockRows() int {
 	return max(4, m.height/5)
 }
 
-// spillAsk writes an approval too long for the panel into the transcript, so
-// no part of it has to be approved unread.
+// spillAsk writes an approval or question too long for the panel into the
+// transcript, so no part of it has to be answered unread.
 func (m *chatModel) spillAsk() {
 	rows := m.askBlockRows()
-	if m.ask == nil || m.ask.approval == nil || rows == 0 {
+	if m.ask == nil || rows == 0 {
 		return
 	}
-	blocks := m.approvalBlocks(m.ask.approval)
+	var blocks [][]string
+	var full string
+	switch {
+	case m.ask.approval != nil:
+		blocks, full = m.approvalBlocks(m.ask.approval), "Approval request in full:"
+	case m.ask.form != nil:
+		blocks, full = m.ask.form.blocks(m.askerName(), m.width), "Question in full:"
+	}
 	if !slices.ContainsFunc(blocks, func(b []string) bool { return len(b) > rows }) {
 		return
 	}
-	full := "Approval request in full:"
 	for _, b := range blocks {
 		full += "\n" + strings.Join(b, "\n")
 	}
@@ -388,18 +394,23 @@ func (m *chatModel) spillAsk() {
 	m.insertNote(chatMessage{role: "system", content: full})
 }
 
+// clipBlock shortens a paragraph longer than rows to its head and tail.
+func clipBlock(b []string, rows int) []string {
+	if rows <= 0 || len(b) <= rows {
+		return b
+	}
+	head := rows - 3
+	return slices.Concat(b[:head],
+		[]string{helpStyle.Render(fmt.Sprintf("⋯ %d lines hidden, full text in the transcript (pgup/pgdn)", len(b)-head-2))},
+		b[len(b)-2:])
+}
+
 func (m *chatModel) approvalPanelLines() []string {
 	a := m.ask.approval
 	rows := m.askBlockRows()
 	var lines []string
 	for _, b := range m.approvalBlocks(a) {
-		if rows > 0 && len(b) > rows {
-			head := rows - 3
-			lines = append(lines, b[:head]...)
-			lines = append(lines, helpStyle.Render(fmt.Sprintf("⋯ %d lines hidden, full text in the transcript (pgup/pgdn)", len(b)-head-2)))
-			b = b[len(b)-2:]
-		}
-		lines = append(lines, b...)
+		lines = append(lines, clipBlock(b, rows)...)
 	}
 	var keys []string
 	if a.Allows(backend.DecisionAllowOnce) {
@@ -417,20 +428,29 @@ func (m *chatModel) approvalPanelLines() []string {
 	return append(lines, helpStyle.Render(strings.Join(keys, " · ")))
 }
 
-// otherSessionsLine announces approvals this chat cannot answer.
+// otherSessionsLine announces what this chat cannot answer.
 func (m *chatModel) otherSessionsLine() string {
 	if len(m.otherAsks) == 0 {
 		return ""
 	}
 	var sessions []string
+	noun := ""
 	for _, p := range m.otherAsks {
 		if key := visibleText(p.sessionKey); !slices.Contains(sessions, key) {
 			sessions = append(sessions, key)
 		}
+		kind := "approval"
+		if p.kind == questionAsk {
+			kind = "question"
+		}
+		if noun == "" {
+			noun = kind
+		} else if noun != kind {
+			noun = "request"
+		}
 	}
-	noun := "approval"
 	if len(m.otherAsks) > 1 {
-		noun = "approvals"
+		noun += "s"
 	}
 	line := fmt.Sprintf("%d %s waiting in another session, open it to answer: %s",
 		len(m.otherAsks), noun, strings.Join(sessions, ", "))

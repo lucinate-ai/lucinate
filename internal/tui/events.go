@@ -178,6 +178,10 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 	if approval, ok := backend.DecodeApprovalEvent(ev); ok {
 		return m.handleApprovalEvent(approval)
 	}
+	if question, ok := backend.DecodeQuestionEvent(ev); ok {
+		m.handleQuestionEvent(question)
+		return nil
+	}
 
 	// Drop events scoped to a different session before any handler runs.
 	// Events without a sessionKey (or with an empty one) fall through.

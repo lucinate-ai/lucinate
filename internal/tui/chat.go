@@ -139,8 +139,9 @@ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
 		m.updateViewport()
 	}
 	if next.Status == client.StatusConnected {
-		// Approvals may have come or gone while the connection was down.
-		return m.loadApprovals()
+		// Approvals and questions may have come or gone while the connection
+		// was down.
+		return tea.Batch(m.loadApprovals(), m.loadQuestions())
 	}
 	return nil
 }
@@ -207,9 +208,10 @@ type chatModel struct {
 	activeTools        []toolActivity      // tools invoked during the current turn, in call order; rendered in the ephemeral strip above the input and cleared at the start of the next turn
 	ask                *pendingAsk         // a gateway approval/clarify question waiting for an answer; rendered above the input
 	askQueue           []*pendingAsk       // further questions, shown after ask; see askqueue.go
-	otherAsks          []*pendingAsk       // approvals of other sessions: announced, not answerable here
-	resolving          map[string]bool     // approval IDs with a resolve call in flight
+	otherAsks          []*pendingAsk       // approvals and questions of other sessions: announced, not answerable here
+	resolving          map[string]bool     // approval and question IDs with a resolve call in flight
 	closedApprovals    finalisedRunSet     // approval IDs that have ended, so late events cannot revive them
+	closedQuestions    finalisedRunSet     // the same for question IDs
 }
 
 // pendingAsk is one approval/clarify question the gateway is blocked on.
@@ -227,6 +229,7 @@ type pendingAsk struct {
 	cwd         string
 	answer      string
 	approval    *backend.Approval // set for a gateway exec or plugin approval
+	form        *questionForm     // set for a set of questions answered together
 	deadline    time.Time         // when the approval expires; zero if unknown
 	holdUntil   time.Time         // answer keys are swallowed until then
 }
@@ -651,6 +654,7 @@ func (m chatModel) Init() tea.Cmd {
 		loadRoutineNames(),
 		m.loadCronNames(),
 		m.loadApprovals(),
+		m.loadQuestions(),
 	)
 }
 
@@ -821,7 +825,21 @@ func (m chatModel) loadStats() tea.Cmd {
 	}
 }
 
+// Update applies msg. A question that msg hands the keyboard to, by emptying
+// the composer or closing a prompt, holds its keys as a new one does.
 func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
+	var waiting *pendingAsk
+	if m.ask != nil && m.ask.form != nil && !m.formHasKeys() {
+		waiting = m.ask
+	}
+	next, cmd := m.update(msg)
+	if waiting != nil && next.ask == waiting && next.formHasKeys() {
+		waiting.holdUntil = time.Now().Add(askKeyHold)
+	}
+	return next, cmd
+}
+
+func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
@@ -1078,8 +1096,32 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 		m.expireApproval(msg.id)
 		return m, nil
 
+	case questionsLoadedMsg:
+		m.applyQuestions(msg)
+		return m, nil
+
+	case formSentMsg:
+		m.applyFormSent(msg)
+		return m, nil
+
+	case formPasteMsg:
+		if m.formTyping() && m.ask.form == msg.form {
+			msg.form.pasteRead(msg.msg)
+			m.applyLayout()
+			m.updateViewport()
+		}
+		return m, nil
+
+	case tea.PasteMsg:
+		if m.handleFormPaste(msg.Content) {
+			return m, nil
+		}
+
 	case tea.KeyPressMsg:
-		slog.Debug("key", "code", msg.Code, "mod", msg.Mod, "string", msg.String())
+		// What is typed into a question's field may be a secret.
+		if m.ask == nil || m.ask.form == nil || !m.ask.form.typing {
+			slog.Debug("key", "code", msg.Code, "mod", msg.Mod, "string", msg.String())
+		}
 		// A pending ask owns its keys first, so 'y' answers the approval
 		// instead of becoming the first letter of the next message. It is
 		// gated on an empty composer: a typed draft is the user's work and
@@ -1502,6 +1544,9 @@ func (m *chatModel) handleAskKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	if m.ask == nil {
 		return false, nil
 	}
+	if m.ask.form != nil {
+		return m.handleFormKey(msg)
+	}
 	if strings.TrimSpace(m.textarea.Value()) != "" {
 		return false, nil
 	}
@@ -1646,6 +1691,8 @@ func (m *chatModel) renderAskPanel() string {
 	var lines []string
 	if m.ask.approval != nil {
 		lines = m.approvalPanelLines()
+	} else if m.ask.form != nil {
+		lines = m.ask.form.lines(m.askerName(), m.width, m.askBlockRows(), m.formBlocked())
 	} else if m.ask.kind == "approval" {
 		var line string
 		switch {

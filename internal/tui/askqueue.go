@@ -24,11 +24,15 @@ const askKeyHold = 500 * time.Millisecond
 // question.
 func isAskTraffic(msg tea.Msg) bool {
 	switch msg := msg.(type) {
-	case askAnsweredMsg, approvalsLoadedMsg, approvalResolvedMsg, approvalExpiredMsg:
+	case askAnsweredMsg, approvalsLoadedMsg, approvalResolvedMsg, approvalExpiredMsg,
+		questionsLoadedMsg, formSentMsg, formPasteMsg:
 		return true
 	case GatewayEventMsg:
 		ev := protocol.Event(msg)
 		if _, ok := backend.DecodeApprovalEvent(ev); ok {
+			return true
+		}
+		if _, ok := backend.DecodeQuestionEvent(ev); ok {
 			return true
 		}
 		if ev.EventName != protocol.EventAgent {
@@ -45,6 +49,9 @@ func (a *pendingAsk) sameAs(b *pendingAsk) bool {
 	if a.approval != nil || b.approval != nil {
 		return a.approval != nil && b.approval != nil && a.approval.ID == b.approval.ID
 	}
+	if a.form != nil || b.form != nil {
+		return a.form != nil && b.form != nil && a.kind == b.kind && a.requestID == b.requestID
+	}
 	return a.requestID == b.requestID && a.token == b.token
 }
 
@@ -58,6 +65,9 @@ func (m *chatModel) enqueueAsk(p *pendingAsk) {
 	for _, have := range held {
 		if have.sameAs(p) {
 			p.answer, p.holdUntil = have.answer, have.holdUntil
+			if have.form != nil {
+				p.form = have.form // keeps what has been answered so far
+			}
 			if p.deadline.IsZero() {
 				p.deadline = have.deadline
 			}
@@ -69,8 +79,8 @@ func (m *chatModel) enqueueAsk(p *pendingAsk) {
 		m.askQueue = append(m.askQueue, p)
 		return
 	}
-	// A gateway approval can arrive at any moment; hold its keys.
-	if p.approval != nil {
+	// A gateway approval or question can arrive at any moment; hold its keys.
+	if p.approval != nil || p.form != nil {
 		p.holdUntil = time.Now().Add(askKeyHold)
 	}
 	m.ask = p
