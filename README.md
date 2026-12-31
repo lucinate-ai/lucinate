@@ -32,6 +32,7 @@ No file browsers, no task boards, no dashboards. Just chat.
 - **Routines** — author multi-step prompt sequences once, replay them with `/routine <name>`. Auto-advance after each reply, or step through manually. Manage them in-TUI with `/routines`.
 - **Live token stats** in the header bar (OpenClaw) — the cumulative cost estimate is opt-in via `/settings`
 - **Thinking level control** via `/think` — tune reasoning depth per session (OpenClaw)
+- **Permission mode control** via `/permissions` — see and change what a session may touch, with the mode shown in the header (OpenClaw)
 - **Cron browser** — list, edit, run, create, and duplicate scheduled jobs without leaving the terminal (OpenClaw)
 - **Per-agent header colour** — set the chat header background to any hex colour with `/header <hex>` and the override sticks to that agent, persisted across runs
 
@@ -207,6 +208,8 @@ Type these in the chat input. As soon as you type `/`, a menu shows every matchi
 | `/model <name>` | Switch model (fuzzy match) |
 | `/models` | Alias for `/model` |
 | `/mouse on\|off` | Mouse capture (on by default: wheel scrolls, drag copies; off: your terminal's native selection) |
+| `/permissions` | Show the session permission mode — OpenClaw only |
+| `/permissions <mode>` | Set it (`read-only`, `guarded`, `workspace`, `full`, or `default` to remove the override) — OpenClaw only |
 | `/reset` | Delete session and start fresh (with confirmation) |
 | `/rooms` | Open rooms — Hermes hosted group chats with 2–6 Hermes profiles — Hermes only |
 | `/routine <name>` | Activate a stored multi-step routine in the current session |

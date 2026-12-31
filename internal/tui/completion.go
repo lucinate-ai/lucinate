@@ -206,6 +206,14 @@ func (m *chatModel) completionAtCursor() (completionContext, bool) {
 			candidates: m.matchingCronNames(prefix),
 		}, true
 	}
+	if start, prefix, ok := findPermissionsArgAt(value, cursorByte); ok {
+		return completionContext{
+			start:      start,
+			cursorByte: cursorByte,
+			prefix:     prefix,
+			candidates: m.matchingPermissionArgs(prefix),
+		}, true
+	}
 	return completionContext{}, false
 }
 

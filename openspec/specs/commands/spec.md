@@ -85,6 +85,8 @@ spec — capability negotiation).
 | `/mouse on` | Enable mouse capture (the default): wheel scrolls history, click-drag selects and copies — see the `chat-ux` spec |
 | `/mouse off` | Disable capture, handing click-drag back to the terminal's native selection (wheel scrolling stops) |
 | `/mouse toggle` | Flip the capture state |
+| `/permissions` | Show the session permission mode — **OpenClaw only** |
+| `/permissions <mode>` | Set the session permission mode, or `default` to remove the override — **OpenClaw only** |
 | `/record` | Show whether transcript capture is on, and where it's writing |
 | `/record on` | Begin streaming canonical conversation messages to a transcript file |
 | `/record off` | Stop the active recording and report the file path |
@@ -102,7 +104,7 @@ spec — capability negotiation).
 
 #### Scenario: Backend-only command on an unsupported connection
 - **GIVEN** a connection that does not support cron jobs
-- **WHEN** the user submits `/crons`, `/cron <name>`, `/stats`, or `/think`
+- **WHEN** the user submits `/crons`, `/cron <name>`, `/permissions`, `/stats`, or `/think`
 - **THEN** a "not available on this connection" system message is rendered
 
 #### Scenario: /rooms on a connection without rooms
@@ -554,3 +556,73 @@ session SHALL say so instead of asking the backend.
 - **GIVEN** a usage load that fails
 - **WHEN** the user has submitted `/stats`
 - **THEN** a system message reports the error instead of a loading placeholder
+
+### Requirement: /permissions shows the session permission mode
+
+`/permissions` with no argument SHALL read the current session's permission mode from the backend
+and report it with the accepted arguments. A session without an override SHALL be reported as
+`default`.
+
+#### Scenario: Session with an override
+- **GIVEN** a session whose permission mode is `guarded`
+- **WHEN** the user submits `/permissions`
+- **THEN** a system message reports `Permission mode: guarded`
+- **AND** it lists `read-only`, `guarded`, `workspace`, `full` and `default`
+
+#### Scenario: Session without an override
+- **GIVEN** a session with no permission mode set
+- **WHEN** the user submits `/permissions`
+- **THEN** a system message reports `Permission mode: default`
+
+### Requirement: /permissions changes the session permission mode
+
+`/permissions <mode>` SHALL set the current session's permission mode to `read-only`, `guarded`,
+`workspace` or `full`, and `/permissions default` SHALL remove the override. Any other argument
+SHALL be rejected without a backend call.
+
+#### Scenario: Setting a mode
+- **WHEN** the user submits `/permissions read-only`
+- **THEN** the session is patched to `read-only`
+- **AND** a system message confirms the new mode
+
+#### Scenario: Returning to the default
+- **WHEN** the user submits `/permissions default`
+- **THEN** the session's override is removed
+
+#### Scenario: Unknown mode
+- **WHEN** the user submits `/permissions everything`
+- **THEN** an error system message lists the accepted arguments
+- **AND** nothing is sent to the backend
+
+### Requirement: Raising a session to full access requires confirmation
+
+`/permissions full` SHALL prompt for y/n and SHALL patch the session only on `y` or `yes`.
+
+#### Scenario: Confirmed
+- **WHEN** the user submits `/permissions full` and answers `y`
+- **THEN** the session is patched to `full`
+
+#### Scenario: Declined
+- **WHEN** the user submits `/permissions full` and answers anything else
+- **THEN** nothing is sent to the backend
+
+### Requirement: Permission mode refusals are shown as returned
+
+The system SHALL show the gateway's own error when it refuses to read or change the permission
+mode, and SHALL leave the displayed mode unchanged.
+
+#### Scenario: Missing scope
+- **GIVEN** a connection without `operator.admin`
+- **WHEN** the user confirms `/permissions full`
+- **THEN** an error system message contains the gateway's `missing scope: operator.admin`
+- **AND** the header keeps the previous mode
+
+### Requirement: /permissions arguments tab-complete
+
+The argument of `/permissions` SHALL tab-complete over the accepted arguments on connections that
+support permission modes.
+
+#### Scenario: Completing a mode
+- **GIVEN** an OpenClaw connection
+- **WHEN** the user types `/permissions w` and presses Tab
+- **THEN** the input reads `/permissions workspace`

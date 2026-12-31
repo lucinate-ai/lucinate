@@ -191,6 +191,7 @@ type chatModel struct {
 	historyLimit       int
 	historyLoading     bool   // true while the initial history fetch is in flight; gates the placeholder in updateViewport
 	thinkingLevel      string // current thinking level; "" means not set / using gateway default
+	permissionMode     string // session permission mode override; "" means the gateway default
 	connState          ConnStateMsg
 	hideInput          bool   // when true, the textarea + help line are not rendered; the textarea model still receives input bytes
 	transcript         bool   // true when the model is rendering a cron run-log transcript: read-only, esc returns to the cron detail view that opened it
@@ -634,6 +635,7 @@ func (m chatModel) Init() tea.Cmd {
 		m.loadHistory(),
 		m.loadStats(),
 		m.loadContextUsage(),
+		m.loadPermissionMode(),
 		func() tea.Msg { return skillsDiscoveredMsg{skills: discoverSkills()} },
 		m.loadAgentNames(),
 		loadRoutineNames(),
@@ -903,6 +905,9 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 		m.updateViewport()
 		return m, nil
 
+	case permissionModeLoadedMsg, permissionModeChangedMsg:
+		return m.handlePermissionMsg(msg)
+
 	case sessionCompactedMsg:
 		if msg.err != nil {
 			m.replacePendingSystem(chatMessage{role: "system", errMsg: fmt.Sprintf("compact failed: %v", msg.err)})
@@ -913,15 +918,18 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 		return m, nil
 
 	case sessionClearedMsg:
+		var cmd tea.Cmd
 		if msg.err != nil {
 			m.replacePendingSystem(chatMessage{role: "system", errMsg: fmt.Sprintf("clear session failed: %v", msg.err)})
 		} else {
 			m.sessionKey = msg.newSessionKey
+			m.permissionMode = ""
+			cmd = m.loadPermissionMode()
 			m.messages = nil
 			m.appendMessage(chatMessage{role: "system", content: "Session cleared. Starting fresh."})
 		}
 		m.updateViewport()
-		return m, nil
+		return m, cmd
 
 	case cronResolveMsg:
 		switch {
@@ -1041,7 +1049,7 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 		// History refresh fires after each completed turn — pull a
 		// fresh prompt-token snapshot so the % keeps up with the
 		// session's current context size.
-		return m, tea.Batch(m.loadStats(), m.loadContextUsage())
+		return m, tea.Batch(m.loadStats(), m.loadContextUsage(), m.loadPermissionMode())
 
 	case askAnsweredMsg:
 		if msg.err != nil {
@@ -1906,6 +1914,9 @@ func (m chatModel) headerView() string {
 	if m.thinkingLevel != "" && m.thinkingLevel != "off" {
 		left += " · think:" + m.thinkingLevel
 	}
+	if m.permissionMode != "" {
+		left += " · perm:" + m.permissionMode
+	}
 	if badge := connectionBadge(m.connState); badge != "" {
 		left += " · " + badge
 	}
@@ -2083,6 +2094,9 @@ func (m chatModel) View() string {
 		}
 		if suffix == "" {
 			token, suffix = m.cronNameHint(value, cursorByte)
+		}
+		if suffix == "" {
+			token, suffix = m.permissionsArgHint(value, cursorByte)
 		}
 		if suffix != "" {
 			help = helpStyle.Render(fmt.Sprintf(" %s%s — tab to complete", token, suffix))
