@@ -320,6 +320,11 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 			if last.role == "assistant" && last.streaming && !last.awaitingDelta {
 				last.streaming = false
 				last.thinking = extractThinkingFromMessage(chatEv.Message)
+				// Deltas are throttled, so the last one can stop short of the
+				// reply the final event carries.
+				if full := extractTextFromMessage(chatEv.Message); len(full) > len(last.content) && strings.HasPrefix(full, last.content) {
+					last.content = full
+				}
 				finalised = true
 				assistantContent = last.content
 				m.finalisedRuns.add(chatEv.RunID)

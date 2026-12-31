@@ -2365,3 +2365,22 @@ func TestSummariseArgs_TruncatesLongValues(t *testing.T) {
 		t.Errorf("expected truncation ellipsis at end, got %q", got)
 	}
 }
+
+func TestFinalEvent_CompletesStreamedReply(t *testing.T) {
+	tests := []struct{ name, final, want string }{
+		{"extends the last delta", "Hello, world", "Hello, world"},
+		{"shorter", "Hel", "Hello"},
+		{"different", "Something else entirely", "Hello"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestChatModel()
+			m.appendMessage(chatMessage{role: "assistant", content: "Hello", streaming: true})
+			raw, _ := json.Marshal(map[string]any{"role": "assistant", "content": []chatContentBlock{{Type: "text", Text: tt.final}}})
+			m.handleEvent(makeChatEvent("final", "run-1", 1, raw))
+			if got := m.messages[0].content; got != tt.want {
+				t.Errorf("content = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
