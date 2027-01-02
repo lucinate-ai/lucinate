@@ -15,9 +15,11 @@ type chatMessage struct {
 	raw           string // original markdown source when rendered is true; used to re-render on resize
 	thinking      string // reasoning/intermediate thought content from the model
 	streaming     bool
-	awaitingDelta bool // true for the pre-response spinner placeholder, before any delta arrives
-	pending       bool // system-row in-progress marker; the renderer appends a spinner glyph until cleared
-	confirmPrompt bool // system-row holding a y/n confirmation question; removed once the user answers
+	awaitingDelta bool   // true for the pre-response spinner placeholder, before any delta arrives
+	runID         string // run a streaming assistant reply belongs to
+	missedEvents  bool   // events were lost since the reply was last updated; see applyDelta
+	pending       bool   // system-row in-progress marker; the renderer appends a spinner glyph until cleared
+	confirmPrompt bool   // system-row holding a y/n confirmation question; removed once the user answers
 	errMsg        string
 	rendered      bool  // true if content has been glamour-rendered (contains ANSI codes)
 	timestampMs   int64 // unix millis; only used by "separator" rows to label resume time

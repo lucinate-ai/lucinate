@@ -347,16 +347,7 @@ func (c *Client) buildOptions() ([]gateway.Option, error) {
 		gateway.WithRole(protocol.RoleOperator),
 		gateway.WithScopes(operatorScopes()...),
 		gateway.WithCaps(protocol.ClientCapToolEvents),
-		gateway.WithOnEvent(func(ev protocol.Event) {
-			select {
-			case c.events <- ev:
-			default:
-				// Drop the event if the channel is full. The TUI consumer
-				// is too slow or stuck; without this log a dropped error
-				// event would silently hang the next turn.
-				slog.Warn("gateway event channel full, dropped event", "name", ev.EventName, "payload_len", len(ev.Payload))
-			}
-		}),
+		gateway.WithOnEvent(newEventOrderer(eventOrderWait, c.enqueueEvent).push),
 		gateway.WithIdentity(id, deviceToken),
 	}
 	if connectTimeout > 0 {
@@ -378,6 +369,17 @@ func (c *Client) Done() <-chan struct{} {
 		return ch
 	}
 	return gw.Done()
+}
+
+func (c *Client) enqueueEvent(ev protocol.Event) {
+	select {
+	case c.events <- ev:
+	default:
+		// Drop the event if the channel is full. The TUI consumer
+		// is too slow or stuck; without this log a dropped error
+		// event would silently hang the next turn.
+		slog.Warn("gateway event channel full, dropped event", "name", ev.EventName, "payload_len", len(ev.Payload))
+	}
 }
 
 // Events returns the channel of gateway events.

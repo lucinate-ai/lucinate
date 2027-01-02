@@ -172,6 +172,7 @@ func eventBelongsToSession(evKey, sessionKey, agentID string) bool {
 
 func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 	slog.Debug("raw event", "name", ev.EventName, "payload_len", len(ev.Payload))
+	m.trackEventSeq(ev)
 
 	// Drop events scoped to a different session before any handler runs.
 	// Events without a sessionKey (or with an empty one) fall through.
@@ -282,31 +283,9 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 
 	switch chatEv.State {
 	case "delta":
-		deltaText := extractTextFromMessage(chatEv.Message)
-		slog.Debug("delta", "text", deltaText)
-		if deltaText == "" {
+		if !m.applyDelta(chatEv, ev.Payload) {
 			return nil
 		}
-
-		if len(m.messages) > 0 {
-			last := &m.messages[len(m.messages)-1]
-			if last.role == "assistant" && last.streaming {
-				// Deltas are cumulative — each one contains the full text so far.
-				last.content = deltaText
-				last.awaitingDelta = false
-				m.updateViewport()
-				return nil
-			}
-			if last.role == "assistant" && !last.streaming {
-				slog.Debug("delta ignored: already finalised")
-				return nil
-			}
-		}
-		m.appendMessage(chatMessage{
-			role:      "assistant",
-			content:   deltaText,
-			streaming: true,
-		})
 		m.updateViewport()
 		return m.ensureSpinnerTicking()
 
