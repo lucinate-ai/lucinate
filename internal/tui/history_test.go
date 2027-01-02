@@ -322,6 +322,28 @@ func TestStripSystemLines_NoSystemLines(t *testing.T) {
 	}
 }
 
+func TestStripSystemLines_HermesSkillCatalog(t *testing.T) {
+	cases := []struct{ name, input string }{
+		{"current", "System: The user has these local skills available; mention one when it fits the request:\nSystem: - review: Code review\nSystem: - build: Compile\n\nhello"},
+		{"legacy", "System: The user has these local skills available; mention one when it fits the request:\n- review: Code review\n- build: Compile\n\nhello"},
+		{"preserve user list", "System: The user has these local skills available; mention one when it fits the request:\n- review: Code review\n\nMy checklist:\n- item one"},
+		{"preserve bullet prompt", "System: The user has these local skills available; mention one when it fits the request:\n- review: Code review\n\n- human bullet"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := "hello"
+			if tc.name == "preserve user list" {
+				want = "My checklist:\n- item one"
+			} else if tc.name == "preserve bullet prompt" {
+				want = "- human bullet"
+			}
+			if got := stripSystemLines(tc.input); got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestStripSystemLines_EmptyInput(t *testing.T) {
 	got := stripSystemLines("")
 	if got != "" {
