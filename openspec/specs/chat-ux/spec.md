@@ -503,9 +503,17 @@ not the backend, because any backend implementing `AskBackend` uses the same pan
 
 #### Scenario: A clarify is pending
 
-- **WHEN** an `ask` event of kind `clarify` arrives with choices
-- **THEN** the panel shows the question and the choices numbered from 1
-- **AND** when it carries no choices the panel asks for free text
+- **WHEN** an `ask` event of kind `clarify` arrives
+- **THEN** its questions are answered in the question panel, with the same keys, steps and
+  multi-selection as gateway questions
+- **AND** a question with choices also offers a typed answer
+
+#### Scenario: A password or secret is requested
+
+- **WHEN** an `ask` event of kind `sudo` or `secret` arrives
+- **THEN** the panel shows a masked field with the command, or the prompt and where the value is
+  stored
+- **AND** the field takes keys only while the composer is empty and after the key hold
 
 ### Requirement: The ask is answered with one key, and the draft survives
 
@@ -641,3 +649,240 @@ order the chat view renders.
 - **WHEN** it renders
 - **THEN** the textarea draws no virtual cursor
 - **AND** the terminal cursor is on the first row inside the input box
+
+### Requirement: Gateway approvals are answered from the ask panel
+
+The chat view SHALL show each exec or plugin approval of its session in the ask panel, naming what
+is asked: the command, directory and any gateway warning for exec; the title, description, tool,
+plugin and severity for a plugin. Approvals carrying no session key SHALL be shown too. The
+transcript line recording an answer SHALL name the request answered.
+
+#### Scenario: Exec approval requested
+
+- **WHEN** `exec.approval.requested` arrives for the chat's session
+- **THEN** the panel shows the command, its directory and the keys for the allowed decisions
+
+#### Scenario: Answered while the user is on another view
+
+- **GIVEN** the user has opened another view from the chat
+- **WHEN** an approval is requested or resolved
+- **THEN** the chat reflects it on return
+
+### Requirement: Only the allowed decisions are offered
+
+The panel SHALL offer `y` (allow once), `a` (allow always) and `n`/Esc (deny) only for the
+decisions the request allows, and SHALL send no other decision. A key whose decision is not
+allowed SHALL NOT fall back to a different one.
+
+#### Scenario: Allow always not allowed
+
+- **GIVEN** an approval allowing `allow-once` and `deny`
+- **WHEN** the user presses `a`
+- **THEN** nothing is sent and the approval stays on screen
+
+### Requirement: Questions queue instead of replacing each other
+
+A question arriving while another is on screen SHALL wait behind it. Answering or closing the one
+on screen SHALL show the next, and the panel SHALL say how many are waiting. No question SHALL be
+answered without a key press.
+
+#### Scenario: Two approvals pending
+
+- **GIVEN** an approval on screen
+- **WHEN** a second one is requested
+- **THEN** the first stays on screen and the panel reports one more waiting
+
+#### Scenario: Hermes asks queue too
+
+- **GIVEN** a Hermes ask on screen
+- **WHEN** another Hermes ask arrives
+- **THEN** it is shown after the first is answered or withdrawn
+
+### Requirement: Answer keys are held when a question appears under the user's fingers
+
+The panel SHALL swallow its answer keys for a short period after a gateway approval appears and
+after any question is promoted from the queue. While a `(y/n)` confirmation is waiting, the panel
+SHALL take no keys.
+
+#### Scenario: Double press
+
+- **GIVEN** two queued approvals
+- **WHEN** the user presses `y` twice in quick succession
+- **THEN** only the first is allowed and the second stays on screen
+
+### Requirement: Approvals of other sessions are announced, not answered
+
+An approval raised by a different session SHALL NOT be answerable in this chat. While any is
+pending, the chat SHALL show a line naming that session.
+
+#### Scenario: Another session is waiting
+
+- **WHEN** an approval is requested for a different session
+- **THEN** the line names that session and no key answers it
+
+### Requirement: Pending approvals are loaded on opening and after reconnecting
+
+The chat view SHALL list pending approvals when it opens and after the gateway connection is
+restored, and SHALL drop those it held that the gateway no longer reports.
+
+#### Scenario: Approval raised while disconnected
+
+- **GIVEN** an approval was requested while the connection was down
+- **WHEN** the connection is restored
+- **THEN** it appears in the panel
+
+#### Scenario: Resolved while disconnected
+
+- **GIVEN** an approval on screen
+- **WHEN** it is resolved while the connection is down and the list no longer reports it
+- **THEN** the panel closes it
+
+### Requirement: An approval that ends elsewhere closes
+
+The panel SHALL close an approval when `exec.approval.resolved`, `plugin.approval.resolved` or the
+corresponding `removed` event names it, or when it expires, and SHALL record why if it was on
+screen. A later event or list entry SHALL NOT revive it.
+
+#### Scenario: Resolved from another client
+
+- **GIVEN** an approval on screen
+- **WHEN** another client denies it
+- **THEN** the panel closes and the transcript records that it was resolved elsewhere
+
+#### Scenario: Expired
+
+- **GIVEN** an approval on screen
+- **WHEN** its expiry passes
+- **THEN** the panel closes and the transcript records that it expired
+
+### Requirement: A failed answer is not lost
+
+If resolving fails, the approval SHALL return to the panel with the error shown. If the gateway
+reports it no longer pending, the transcript SHALL state that the answer was not applied.
+
+#### Scenario: Gateway unreachable
+
+- **WHEN** resolving fails with a transport error
+- **THEN** the approval is on screen again
+
+#### Scenario: Someone else answered first
+
+- **WHEN** resolving reports `backend.ErrApprovalGone`
+- **THEN** the transcript states the answer was not applied
+
+### Requirement: A long approval request can be read in full
+
+When the requested command or detail does not fit the panel, the panel SHALL show its beginning
+and end with the number of hidden lines, and the whole text SHALL be written to the transcript.
+
+#### Scenario: Very long command
+
+- **WHEN** an approval's command wraps to more lines than the panel shows
+- **THEN** the transcript holds the whole command
+
+### Requirement: Gateway questions are answered from the ask panel
+
+A pending question request of the chat's session SHALL appear in the ask panel, one question at a
+time with its position when there are several, showing each option's label and description. The
+user SHALL be able to choose one option, or several where the question allows it, or type an
+answer where the question has no options or accepts a custom one. All answers SHALL be submitted
+together after the last question. Gateway-supplied text SHALL have control and format characters
+spelled out.
+
+#### Scenario: Several questions
+
+- **GIVEN** a request with two questions
+- **WHEN** the user answers the first
+- **THEN** the second is shown and nothing is sent until it too is answered
+
+#### Scenario: Custom answer
+
+- **GIVEN** a question that accepts a custom answer
+- **WHEN** the user chooses `Other…`, types text and presses enter
+- **THEN** that text is the answer
+
+### Requirement: Question panel keys
+
+The user SHALL be able to return to an earlier question and to skip the whole request with esc.
+The panel SHALL take keys and pastes only while the composer is empty and no `(y/n)`
+confirmation is waiting, for secret questions too, and SHALL otherwise say what to do first.
+Keys and pastes SHALL be held briefly when a question appears and when the composer or a
+confirmation hands it the keyboard. While a secret question holds them, each swallowed input
+SHALL restart the hold.
+
+#### Scenario: Skip
+
+- **WHEN** the user presses esc on the options
+- **THEN** the request is skipped and the transcript says so
+
+#### Scenario: Secret asked while a draft is typed
+
+- **GIVEN** a draft in the composer and a secret question
+- **WHEN** the user types, pastes or presses enter
+- **THEN** the input goes to the composer and the panel says to send or clear the draft
+
+#### Scenario: Draft sent while a secret is asked
+
+- **GIVEN** a secret question waiting behind a draft
+- **WHEN** the user sends the draft and at once presses enter or pastes again
+- **THEN** nothing reaches the masked field and nothing is submitted
+
+### Requirement: Secret answers stay out of everything Lucinate keeps
+
+A secret question SHALL be typed into a masked field, naming where the gateway will store the
+value. The value SHALL NOT appear in the screen output, transcript, composer, input history,
+recordings, exports or debug log, including in error text reported after a failed answer. While
+the field has the keyboard, pastes SHALL go to it and never to the composer; a paste made while a
+`(y/n)` confirmation waits on an empty composer SHALL go to neither. A multi-line paste SHALL be
+refused.
+
+#### Scenario: Typing and pasting a secret
+
+- **GIVEN** a secret question and an empty composer
+- **WHEN** the user types or pastes the value and presses enter
+- **THEN** the value is sent to the gateway and appears nowhere else
+
+#### Scenario: Failed answer
+
+- **WHEN** submitting a secret fails with an error that quotes the value
+- **THEN** the reported error omits it and the question is asked again with an empty field
+
+### Requirement: Question lifecycle follows the gateway
+
+Pending questions SHALL be listed when a chat opens and after a reconnect. A question answered,
+skipped, expired or no longer listed SHALL leave the panel, with a transcript line saying why
+when it was on screen. An answer refused because the question had ended SHALL be reported as not
+applied; any other failure SHALL bring the question back with its answers, except secrets.
+Questions of another session SHALL be announced and not answerable.
+
+#### Scenario: Answered elsewhere
+
+- **WHEN** another client answers the question on screen
+- **THEN** the panel closes and the transcript says it was answered elsewhere
+
+#### Scenario: Expired
+
+- **WHEN** the gateway reports the question expired
+- **THEN** the panel closes and the transcript says it expired
+
+#### Scenario: Restored after reconnect
+
+- **GIVEN** a question raised while the connection was down
+- **WHEN** the connection is restored
+- **THEN** the question is shown
+
+### Requirement: Pending Hermes asks are shown again
+
+The chat SHALL load the session's pending asks after its history and after reconnecting, and SHALL
+hold answer keys when a restored ask appears.
+
+#### Scenario: Reconnect
+
+- **GIVEN** an ask already on screen
+- **WHEN** the connection is restored and the ask is still pending
+- **THEN** it is shown once, keeping what had been answered
+
+#### Scenario: Restored approval
+
+- **WHEN** a restored approval appears
+- **THEN** a `y` pressed during the key hold sends nothing

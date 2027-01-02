@@ -36,20 +36,22 @@ type toolEventData struct {
 }
 
 // askEventData is the shape of the AgentEvent.Data map for stream=="ask"
-// events — the gateway's approval/clarify questions the user answers from
-// the panel above the composer.
+// events — the gateway's asks the user answers from the panel above the
+// composer.
 type askEventData struct {
 	SessionKey string `json:"sessionKey"`
 	RequestID  string `json:"requestId"`
 	// Token is opaque: the backend uses it to find the pending ask, so it
 	// is echoed back unchanged in the answer.
 	Token       string   `json:"token"`
-	Kind        string   `json:"kind"` // "approval" | "clarify" | "cancel"
+	Kind        string   `json:"kind"` // "approval" | "clarify" | "sudo" | "secret" | "cancel"
 	Question    string   `json:"question"`
 	Choices     []string `json:"choices"`
 	Command     string   `json:"command"`
 	Description string   `json:"description"`
 	Cwd         string   `json:"cwd"`
+	// Questions are set for every kind but approval.
+	Questions []backend.Question `json:"questions"`
 }
 
 // toolResultPayload mirrors the gateway's ToolResult shape just enough to
@@ -173,6 +175,16 @@ func eventBelongsToSession(evKey, sessionKey, agentID string) bool {
 func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 	slog.Debug("raw event", "name", ev.EventName, "payload_len", len(ev.Payload))
 
+	// Approval events nest their session key in the request, and those of
+	// other sessions are announced rather than dropped.
+	if approval, ok := backend.DecodeApprovalEvent(ev); ok {
+		return m.handleApprovalEvent(approval)
+	}
+	if question, ok := backend.DecodeQuestionEvent(ev); ok {
+		m.handleQuestionEvent(question)
+		return nil
+	}
+
 	// Drop events scoped to a different session before any handler runs.
 	// Events without a sessionKey (or with an empty one) fall through.
 	if key := extractEventSessionKey(ev.Payload); !eventBelongsToSession(key, m.sessionKey, m.agentID) {
@@ -204,27 +216,6 @@ func (m *chatModel) handleEvent(ev protocol.Event) tea.Cmd {
 		}
 		m.updateViewport()
 		return m.drainQueueSkipRefresh()
-
-	case "exec.approval.resolved":
-		var resolved protocol.ExecApprovalResolvedEvent
-		if err := json.Unmarshal(ev.Payload, &resolved); err != nil {
-			slog.Debug("exec.approval.resolved parse error", "err", err)
-			return nil
-		}
-		slog.Debug("exec approval resolved", "id", resolved.ID, "decision", resolved.Decision)
-		if resolved.Decision == "deny" {
-			if len(m.messages) > 0 {
-				last := &m.messages[len(m.messages)-1]
-				if last.role == "system" && last.content == "running on gateway..." {
-					last.content = ""
-					last.errMsg = "command execution denied"
-				}
-			}
-			m.updateViewport()
-			return m.drainQueueSkipRefresh()
-		}
-		// "allow-once" / "allow-always" → exec.finished will follow.
-		return nil
 
 	case protocol.EventExecDenied:
 		var denied protocol.ExecDenied
@@ -576,19 +567,30 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
 		return nil
 	}
 	if ad.Kind == "cancel" {
-		// The gateway withdrew the ask (request.cancel): close its panel.
-		if m.ask != nil && (ad.RequestID == "" || m.ask.requestID == ad.RequestID) {
-			m.ask = nil
-			m.applyLayout()
-			m.updateViewport()
+		// The gateway withdrew the ask (request.cancel): drop it, on screen
+		// or still queued. Without an id it means the one on screen.
+		shown := m.ask
+		gone := m.removeAsks(func(p *pendingAsk) bool {
+			if p.approval != nil {
+				return false
+			}
+			if ad.RequestID == "" {
+				return p == shown
+			}
+			return p.requestID == ad.RequestID
+		})
+		if gone != nil && gone.form != nil {
+			m.insertNote(chatMessage{role: "system", content: "no longer waiting for an answer: " + gone.form.title(0)})
 		}
+		m.applyLayout()
+		m.updateViewport()
 		return nil
 	}
 	if ad.RequestID == "" && ad.Token == "" {
 		return nil
 	}
 	slog.Debug("ask event", "kind", ad.Kind, "request_id", ad.RequestID, "token", ad.Token, "session", ad.SessionKey)
-	m.ask = &pendingAsk{
+	p := &pendingAsk{
 		sessionKey:  ad.SessionKey,
 		requestID:   ad.RequestID,
 		token:       ad.Token,
@@ -599,6 +601,12 @@ func (m *chatModel) handleAskEvent(agentEv protocol.AgentEvent) tea.Cmd {
 		description: ad.Description,
 		cwd:         ad.Cwd,
 	}
+	if len(ad.Questions) > 0 {
+		if p.form = m.askForm(ad); p.form == nil {
+			return nil
+		}
+	}
+	m.enqueueAsk(p)
 	m.applyLayout()
 	m.updateViewport()
 	return nil

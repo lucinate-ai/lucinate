@@ -122,6 +122,43 @@ Persistent client-side rows (the inline `! cmd` / `!! cmd` shell-execution scrol
 connect/disconnect notes, the `/help` / `/stats` / `/skills` info dumps) still go in `m.messages`
 because their value is in being scrollable history, not in a one-shot read.
 
+## Questions the agent is blocked on
+
+The ask panel serves Hermes asks and OpenClaw approvals and questions from one queue
+(`askqueue.go`): one on screen, the rest behind it. A single slot would let a newer request silently replace the one
+being read, and the replaced one would then time out.
+
+- **Key hold-off.** Answer keys are single letters on an empty composer, and a gateway approval can
+  appear while the user is about to type, or take the place of one just answered. Keys are swallowed
+  for half a second in both cases, so `y` `y` cannot approve something unread. A waiting `(y/n)`
+  confirmation takes precedence altogether.
+- **Other sessions.** Approvals of another session are announced, not answerable: allowing
+  unrelated work with one keystroke is too easy to get wrong. Opening that session lists them. This
+  includes sub-agent sessions, which have keys of their own. A request with no session key is shown
+  in whichever chat is open, as it would otherwise be answerable nowhere.
+- **Events off screen.** `AppModel` forwards question traffic to the chat model from every view,
+  because the gateway does not send a request twice. Pending approvals and Hermes asks are also
+  listed on opening a chat and after a reconnect.
+- **Nothing unread.** A command too long for the panel shows its head and tail, and the whole text
+  goes to the transcript. Control and format characters in gateway text are spelt out rather than
+  stripped, so they cannot hide part of a command.
+- **Rows stay below.** Transcript notes are inserted above a streaming reply or a pending `!` / `!!`
+  row, since both are updated by looking at the last row.
+
+Questions follow the same rules for other sessions, off-screen events and unread text. Their panel
+(`questionform.go`) takes `[]backend.Question` with a submit and a skip function and knows nothing
+about the gateway; Hermes clarify, sudo and secret requests use it too (`asks.go`).
+
+- **Own input field.** Typed answers do not go through the composer, which cannot mask, feeds input
+  history and keeps its contents as a draft. Secrets follow the same ownership rule as other asks:
+  a draft keeps keys and pastes until it is sent or cleared, and the panel says so. Key presses are
+  not debug-logged while the field is in use.
+- **Held keys.** A question holds keys and pastes when it appears, and again when emptying the
+  composer or closing a `(y/n)` prompt hands it the keyboard, so a second enter does not answer it.
+  A secret restarts the hold for each input it swallows, so a message still being typed does not
+  run on into the masked field.
+- **One line.** A multi-line paste into a secret is refused rather than silently flattened.
+
 ## Connect timeout: bump it for cold-starting local LLMs
 
 The per-attempt handshake deadline (default 15s) is loaded by `app.DefaultBackendFactory`

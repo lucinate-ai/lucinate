@@ -362,7 +362,7 @@ type RoomsBackend interface {
 }
 
 // AskBackend lets the user answer a question the agent asks mid-turn (an
-// approval or a clarification) instead of the backend declining it on
+// approval, a clarification, or a password or secret) instead of the backend declining it on
 // their behalf. The backend surfaces each ask as an agent event with
 // stream "ask" and receives the answer here.
 type AskBackend interface {
@@ -377,9 +377,18 @@ type AskResponse struct {
 	// opaque to the client: the backend uses it to find the pending ask
 	// (for Hermes it is the server request's JSON-RPC id).
 	Token  string
-	Kind   string // "approval" | "clarify"
+	Kind   string // "approval" | "clarify" | "sudo" | "secret"
 	Choice string // approval: one of the payload's offered choices
-	Answer string // clarify: the user's answer ("" is a valid skip)
+	// Answers are the values of the ask's questions, keyed by question ID;
+	// nil skips them. They may hold secrets and must not be logged.
+	Answers map[string][]string
+}
+
+// AskRestoreBackend reports the asks a session is still blocked on, as the
+// "ask" events that raised them, so they survive a reconnect. A failure may
+// come with the events that could be gathered.
+type AskRestoreBackend interface {
+	PendingAsks(ctx context.Context, sessionKey string) ([]protocol.Event, error)
 }
 
 // CompactBackend exposes server-side context compaction behind

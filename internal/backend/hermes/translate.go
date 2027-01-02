@@ -1,6 +1,7 @@
 package hermes
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 
@@ -212,15 +213,15 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
 	case "request.cancel":
 		// The gateway withdrew an open ask: tell the client to close the
 		// panel for that id. The backend also drops its pending entry.
+		// id is the JSON-RPC id of the request; the other two name it by
+		// payload id on older gateways.
 		var p struct {
+			ID        string `json:"id"`
 			PromptID  string `json:"prompt_id"`
 			RequestID string `json:"request_id"`
 		}
 		_ = json.Unmarshal(env.Payload, &p)
-		id := p.PromptID
-		if id == "" {
-			id = p.RequestID
-		}
+		id := cmp.Or(p.ID, p.PromptID, p.RequestID)
 		if id == "" {
 			return nil, nil
 		}
