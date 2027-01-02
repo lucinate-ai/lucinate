@@ -503,9 +503,17 @@ not the backend, because any backend implementing `AskBackend` uses the same pan
 
 #### Scenario: A clarify is pending
 
-- **WHEN** an `ask` event of kind `clarify` arrives with choices
-- **THEN** the panel shows the question and the choices numbered from 1
-- **AND** when it carries no choices the panel asks for free text
+- **WHEN** an `ask` event of kind `clarify` arrives
+- **THEN** its questions are answered in the question panel, with the same keys, steps and
+  multi-selection as gateway questions
+- **AND** a question with choices also offers a typed answer
+
+#### Scenario: A password or secret is requested
+
+- **WHEN** an `ask` event of kind `sudo` or `secret` arrives
+- **THEN** the panel shows a masked field with the command, or the prompt and where the value is
+  stored
+- **AND** the field takes keys only while the composer is empty and after the key hold
 
 ### Requirement: The ask is answered with one key, and the draft survives
 
@@ -862,3 +870,19 @@ Questions of another session SHALL be announced and not answerable.
 - **GIVEN** a question raised while the connection was down
 - **WHEN** the connection is restored
 - **THEN** the question is shown
+
+### Requirement: Pending Hermes asks are shown again
+
+The chat SHALL load the session's pending asks after its history and after reconnecting, and SHALL
+hold answer keys when a restored ask appears.
+
+#### Scenario: Reconnect
+
+- **GIVEN** an ask already on screen
+- **WHEN** the connection is restored and the ask is still pending
+- **THEN** it is shown once, keeping what had been answered
+
+#### Scenario: Restored approval
+
+- **WHEN** a restored approval appears
+- **THEN** a `y` pressed during the key hold sends nothing
