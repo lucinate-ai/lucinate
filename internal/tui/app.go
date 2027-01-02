@@ -926,6 +926,10 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 		m.chatOrigin = viewSessions
 		m.chatModel.backLabel = "Returning to sessions"
 		m.state = viewChat
+		// Release the browser's loading lock now the hand-over is done:
+		// Esc from the chat returns to this same model.
+		m.sessionsModel.selecting = false
+		m.sessionsModel.selectingTitle = ""
 		return m, m.chatModel.Init()
 
 	case cronTranscriptMsg:
