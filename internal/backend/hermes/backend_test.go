@@ -421,6 +421,37 @@ func TestSessions_CreateAndList(t *testing.T) {
 	}
 }
 
+// Resuming an existing conversation must not prepend local skills to a later
+// turn, including the first turn after a fresh client connects.
+func TestResumedSession_DoesNotRepeatSkills(t *testing.T) {
+	g := newFakeGateway(t, "tok")
+	g.on("session.resume", func(id uint64, _ json.RawMessage) {
+		g.respond(id, map[string]any{"session_id": "live-resumed", "stored_session_id": "saved"})
+	})
+	var submitted string
+	g.on("prompt.submit", func(id uint64, params json.RawMessage) {
+		var p struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			t.Errorf("submit params: %v", err)
+		}
+		submitted = p.Text
+		g.respond(id, map[string]any{"status": "streaming"})
+	})
+	b := newTestBackend(t, g, "tok")
+	connectBackend(t, b)
+	_, err := b.ChatSend(context.Background(), "default::saved", backend.ChatSendParams{
+		Message: "next", Skills: []backend.SkillCatalogEntry{{Name: "review", Description: "Code review"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if submitted != "next" {
+		t.Fatalf("resumed turn contained duplicate skill preamble: %q", submitted)
+	}
+}
+
 // SessionDelete addresses the stored id, not the live handle.
 func TestSessionDelete_UsesStoredID(t *testing.T) {
 	g := newFakeGateway(t, "tok")
@@ -505,6 +536,12 @@ func TestChatSend_StreamsWithSkillsPreamble(t *testing.T) {
 	}
 	if !strings.HasPrefix(submitted[0], "System: ") || !strings.Contains(submitted[0], "commit-message") || !strings.HasSuffix(submitted[0], "hi") {
 		t.Fatalf("turn 1 preamble wrong: %q", submitted[0])
+	}
+	if !strings.Contains(submitted[0], "\nSystem: - commit-message: conventional commits\n\nhi") {
+		t.Fatalf("skill entries must be marked as internal context: %q", submitted[0])
+	}
+	if got := skillsPreamble([]backend.SkillCatalogEntry{{Name: "review", Description: "Review changes\nand report issues"}}); strings.Contains(got, "\nand report issues") || !strings.Contains(got, "\nSystem: and report issues") {
+		t.Fatalf("multiline skill description must be entirely hidden: %q", got)
 	}
 	if submitted[1] != "again" {
 		t.Fatalf("turn 2 should carry no preamble: %q", submitted[1])

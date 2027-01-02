@@ -52,6 +52,13 @@ Three traps discovered live:
   translator attaches it to the final chat event; `/stats` uses the RPC as a best-effort
   refresh only.
 
+## The skills preamble
+
+Hermes stores the transcript, so anything prepended to a prompt comes back in
+`session.history`. Every line of the skills catalogue therefore starts with `System:`, which
+history rendering strips; marking only the header leaves the list showing as user text. A resumed
+session counts as already briefed, otherwise each reopen sends the catalogue again.
+
 ## Event translation quirks
 
 Translation is an I/O-free `Translator` (translate.go), table-tested against golden fixtures

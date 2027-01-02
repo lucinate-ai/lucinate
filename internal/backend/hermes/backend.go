@@ -996,7 +996,7 @@ func (b *Backend) resolve(ctx context.Context, key string) (*session, error) {
 		profile = res.Info.ProfileName
 	}
 	b.mu.Lock()
-	sess = &session{live: res.SessionID, stored: res.StoredSessionID, profile: profile}
+	sess = &session{live: res.SessionID, stored: res.StoredSessionID, profile: profile, preambled: true}
 	if sess.stored == "" {
 		sess.stored = stored
 	}
@@ -1097,7 +1097,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
 		return ""
 	}
 	var sb strings.Builder
-	sb.WriteString("System: The user has these local skills available; mention one when it fits the request:")
+	sb.WriteString("The user has these local skills available; mention one when it fits the request:")
 	for _, s := range skills {
 		sb.WriteString("\n- ")
 		sb.WriteString(s.Name)
@@ -1106,7 +1106,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
 			sb.WriteString(s.Description)
 		}
 	}
-	return sb.String()
+	return "System: " + strings.ReplaceAll(sb.String(), "\n", "\nSystem: ")
 }
 
 // ChatAbort interrupts the turn server-side. The gateway acknowledges

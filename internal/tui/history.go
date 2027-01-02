@@ -230,8 +230,23 @@ func cronRunErrorNote(r protocol.CronRunLogEntry) string {
 func stripSystemLines(s string) string {
 	lines := strings.Split(s, "\n")
 	var kept []string
+	legacySkills := false
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
+		if trimmed == "System: The user has these local skills available; mention one when it fits the request:" {
+			legacySkills = true
+			continue
+		}
+		if legacySkills {
+			if trimmed == "" {
+				legacySkills = false
+				continue
+			}
+			if strings.HasPrefix(trimmed, "- ") {
+				continue
+			}
+			legacySkills = false
+		}
 		if isSystemLine(trimmed) {
 			continue
 		}
