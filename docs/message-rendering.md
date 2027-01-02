@@ -62,6 +62,26 @@ mid-run can't strand a spinning glyph.
 `summariseArgs` picks a human-readable key from the args object (priority order: `command`,
 `path`, `file`, `filePath`, `query`, `url`, `name`, `message`, `text`) or falls back to compact
 JSON. It truncates to 80 runes because the summary is a single line in the strip: an untruncated
-`command` or JSON blob would blow past the terminal width and wreck the strip layout. The full
-tool output isn't rendered at all yet — only the header line — with an expand/collapse affordance
-(like the official OpenClaw TUI's Ctrl+O) tracked separately.
+`command` or JSON blob would blow past the terminal width and wreck the strip layout.
+
+## Expanded tool output
+
+Alt+O, not the official TUI's Ctrl+O: Ctrl+<letter> belongs to the terminal and line editor here.
+
+The output is rendered after the last message rather than inside the strip, because the strip is a
+fixed region: output there would squeeze the transcript and could not be scrolled. It is never
+appended to the message list, for the reason given above, so it goes when the strip goes.
+
+Tool output is untrusted and, on Hermes, uncapped. It is bounded before it is processed, and
+stripped of escape sequences before it is stored, so nothing later has to remember to do it. A
+result containing a clipboard or title sequence must never reach the terminal.
+
+What the servers send differs:
+
+- OpenClaw truncates each text block and strips results for node clients below `verbose: full`;
+  operator clients such as lucinate receive them at any verbosity. Partial output arrives as a
+  cumulative `partialResult`, so each update replaces the last.
+- Hermes sends `result` on completion only, so there is no partial output. Installed servers encode
+  it as a JSON string with `is_error` beside it, unlike the object in the captured fixtures; both
+  are read. With `display.tool_progress: off` it sends no tool events apart from failures that need
+  the user.

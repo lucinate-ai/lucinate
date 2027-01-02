@@ -11,7 +11,8 @@ including the full body behind a one-line error, cannot be read without leaving 
   conversation. Partial output is shown while a tool runs and is replaced by the final result.
 - Bound what is retained per call and per turn, wrap to the view width, and strip terminal escape
   sequences and control characters from everything a tool sends that reaches the screen.
-- Hermes: translate the whole tool result, not only `result.output` or `result.error`.
+- Hermes: translate the whole tool result, not only `result.output` or `result.error`, and read
+  results sent as JSON strings, which currently hide failures.
 - Non-text content such as images is shown as a one-line stub.
 
 ## Capabilities

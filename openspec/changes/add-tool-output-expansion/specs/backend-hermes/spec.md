@@ -2,7 +2,7 @@
 
 ### Requirement: Event translation to protocol events
 
-Translating Hermes notifications to `protocol.Event` SHALL be a pure function. `tool.start` SHALL map to `EventAgent` stream=`tool` phase=`start` and `tool.complete` to phase=`result`, paired by the server's `tool_id`. Card success/error state SHALL derive from `result.error` (and `result.exit_code`), not an `isError` field. The translated result SHALL carry the text of the whole `result`: any error first, then its textual fields, falling back to the result as JSON. `thinking.delta` and `reasoning.delta` SHALL map to `EventAgent` stream=`thinking`. `error` events SHALL surface as `protocol.ChatEvent` state=`error`.
+Translating Hermes notifications to `protocol.Event` SHALL be a pure function. `tool.start` SHALL map to `EventAgent` stream=`tool` phase=`start` and `tool.complete` to phase=`result`, paired by the server's `tool_id`. `thinking.delta` and `reasoning.delta` SHALL map to `EventAgent` stream=`thinking`. `error` events SHALL surface as `protocol.ChatEvent` state=`error`.
 
 #### Scenario: Tool events render tool cards with the server-supplied id
 - **GIVEN** a `tool.start` followed by a `tool.complete` sharing a `tool_id`
@@ -20,6 +20,17 @@ Translating Hermes notifications to `protocol.Event` SHALL be a pure function. `
 - **WHEN** a `thinking.delta` or `reasoning.delta` notification is translated
 - **THEN** it maps to `EventAgent` stream=`thinking`
 - **AND** an `error` notification maps to `protocol.ChatEvent` state=`error`
+
+## ADDED Requirements
+
+### Requirement: Tool result translation
+
+A `tool.complete` result SHALL be read whether it arrives as an object or as that object encoded in a string, and SHALL be translated as its error text, then its other textual fields, falling back to JSON. The call SHALL be marked failed if the result has an error or non-zero `exit_code`, or the event has `is_error`.
+
+#### Scenario: A result encoded as a string
+- **GIVEN** a `tool.complete` whose `result` is a string holding a JSON object with a non-zero `exit_code`
+- **WHEN** the event is translated
+- **THEN** the card is an error and the translated result contains the object's textual fields
 
 #### Scenario: A failed command keeps its output
 - **GIVEN** a `tool.complete` whose result has both `error` and `output`

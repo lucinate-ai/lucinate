@@ -80,6 +80,12 @@ func (m *chatModel) updateViewport() {
 	}
 
 	content := b.String()
+	if section := m.renderToolOutputSection(contentWidth); section != "" {
+		if content != "" {
+			content += "\n"
+		}
+		content += section
+	}
 
 	// Cache the rendered lines for mouse selection (hit-testing + copy) and
 	// bake in the highlight while a drag is active. Coordinates are line

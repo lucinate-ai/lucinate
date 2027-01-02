@@ -27,12 +27,13 @@ type chatContentBlock struct {
 // events. The openclaw-go SDK ships ClientCapToolEvents but no typed payload
 // for the tool lifecycle, so this lives here until the SDK gains one.
 type toolEventData struct {
-	Phase      string          `json:"phase"` // "start", "update", "result"
-	Name       string          `json:"name"`
-	ToolCallID string          `json:"toolCallId"`
-	Args       json.RawMessage `json:"args,omitempty"`
-	Result     json.RawMessage `json:"result,omitempty"`
-	IsError    bool            `json:"isError,omitempty"`
+	Phase         string          `json:"phase"` // "start", "update", "result"
+	Name          string          `json:"name"`
+	ToolCallID    string          `json:"toolCallId"`
+	Args          json.RawMessage `json:"args,omitempty"`
+	PartialResult json.RawMessage `json:"partialResult,omitempty"` // cumulative, on "update"
+	Result        json.RawMessage `json:"result,omitempty"`
+	IsError       bool            `json:"isError,omitempty"`
 }
 
 // askEventData is the shape of the AgentEvent.Data map for stream=="ask"
@@ -53,9 +54,8 @@ type askEventData struct {
 }
 
 // toolResultPayload mirrors the gateway's ToolResult shape just enough to
-// pull a one-line error message out of a failed tool result. Full output
-// rendering is intentionally deferred — see the "expand/collapse" follow-up
-// issue.
+// pull a one-line error message out of a failed tool result. The expanded
+// view reads the fuller shape in toolResultText.
 type toolResultPayload struct {
 	Content []struct {
 		Type string `json:"type"`
@@ -521,14 +521,14 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
 		// on one row instead of being re-rendered from the top after every
 		// tool call. The streaming placeholder stays put — its spinner
 		// reads as "the agent is working" while the strip shows on what.
-		name := td.Name
+		name := strings.ReplaceAll(sanitiseToolText(td.Name), "\n", " ")
 		if name == "" {
 			name = "tool"
 		}
 		m.activeTools = append(m.activeTools, toolActivity{
 			name:     name,
 			callID:   td.ToolCallID,
-			argsLine: summariseArgs(td.Args),
+			argsLine: sanitiseToolText(summariseArgs(td.Args)),
 			state:    "running",
 		})
 		m.applyLayout()
@@ -536,9 +536,18 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
 		return m.ensureSpinnerTicking()
 
 	case "update":
-		// Partial results are ignored in this pass; the running glyph keeps
-		// ticking and the final phase resolves the entry. See the
-		// expand/collapse follow-up for full output rendering.
+		if len(td.PartialResult) == 0 {
+			return nil
+		}
+		for i := range m.activeTools {
+			if m.activeTools[i].callID == td.ToolCallID && m.activeTools[i].state == "running" {
+				m.setToolOutput(i, toolResultText(td.PartialResult))
+				if m.toolsExpanded {
+					m.updateViewport()
+				}
+				break
+			}
+		}
 		return nil
 
 	case "result":
@@ -551,6 +560,11 @@ func (m *chatModel) handleAgentEvent(ev protocol.Event) tea.Cmd {
 				m.activeTools[i].errText = extractToolErrorText(td.Result)
 			} else {
 				m.activeTools[i].state = "success"
+			}
+			if len(td.Result) > 0 {
+				m.setToolOutput(i, toolResultText(td.Result))
+			} else {
+				m.activeTools[i].rendered = ""
 			}
 			break
 		}
@@ -673,8 +687,8 @@ func extractToolErrorText(raw json.RawMessage) string {
 			}
 		}
 		if joined := strings.TrimSpace(strings.Join(parts, " ")); joined != "" {
-			return truncateForArgs(joined)
+			return truncateForArgs(boundToolOutput(joined))
 		}
 	}
-	return truncateForArgs(strings.TrimSpace(string(raw)))
+	return truncateForArgs(boundToolOutput(strings.TrimSpace(string(raw))))
 }

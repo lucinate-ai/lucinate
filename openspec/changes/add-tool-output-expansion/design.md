@@ -6,16 +6,18 @@ streaming reply is not split across rows. Both backends already deliver results 
 - OpenClaw sends `data.result` on `phase: "result"` and `data.partialResult` on `phase: "update"`.
   The gateway truncates each text block (8,000 characters) and replaces image data with a byte
   count. It strips results for node clients below `verbose: full`, not for operator clients.
-- Hermes sends the whole `result` on `tool.complete`, uncapped. `result_text` exists only in
+- Hermes sends the whole `result` on `tool.complete`, uncapped. The installed server (1.1.2) sends
+  it as a JSON-encoded string with an `is_error` flag; older ones send an object with no flag. Both
+  are read, otherwise failed commands show as successful. `result_text` exists only in
   `verbose` mode and is capped at 1,000 characters, so it is not used. It sends no partial output.
   With `display.tool_progress: off` it sends no tool events apart from failures that need the user.
 
 ## Decisions
 
-**Alt+O, not Ctrl+O.** The official TUI uses Ctrl+O, but the project's keyboard conventions reserve
-Ctrl+<letter> for the terminal and line editor (Ctrl+O is `discard` in the termios line discipline
-on BSD-derived systems) and direct app shortcuts to Alt+<letter>. Alt+O keeps the mnemonic and is
-unused by chat and by the composer's editing keys.
+**Alt+O, not Ctrl+O.** The official TUI uses Ctrl+O and a raw-mode terminal would deliver it, but
+the project's keyboard conventions reserve Ctrl+<letter> for the terminal and line editor and
+direct app shortcuts to Alt+<letter>. Alt+O keeps the mnemonic and is unused by chat and by the
+composer's editing keys.
 
 **One global toggle.** Chat has no card focus, so per-card expansion would need a new selection
 mode. The official TUI's toggle is global too.

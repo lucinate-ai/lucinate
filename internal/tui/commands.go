@@ -93,6 +93,7 @@ const helpBody = `/quit, /exit — quit lucinate
 /think <level> — set thinking level (off/minimal/low/medium/high)
 /help — show this help
 
+alt+o — expand/collapse tool output
 !<command> — run command locally
 !!<command> — run command on gateway host`
 
@@ -249,6 +250,9 @@ func (m *chatModel) handleSlashCommand(text string) (handled bool, cmd tea.Cmd) 
 		return true, m.cancelTurn()
 	case "/clear":
 		m.messages = nil
+		if !m.sending && !m.anyToolRunning() {
+			m.resetToolActivity()
+		}
 		m.updateViewport()
 		return true, nil
 	case "/compact":
