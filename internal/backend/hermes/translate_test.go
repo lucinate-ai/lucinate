@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/a3tai/openclaw-go/protocol"
@@ -274,6 +275,55 @@ func TestTranslate_GarbageTolerant(t *testing.T) {
 		events, ask := tr.Translate(n)
 		if len(events) != 0 || ask != nil {
 			t.Fatalf("garbage produced output: %+v", n)
+		}
+	}
+}
+
+// The whole result reaches the TUI, error first, so the expanded view can
+// show a failed command's output as well as its message.
+func TestToolResultBlocks(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want []string
+	}{
+		{`{"output":"","exit_code":0,"error":null}`, nil},
+		{`{"output":"partial","exit_code":1,"error":"boom"}`, []string{"boom", "partial"}},
+		{`{"content":"file body","total_lines":1}`, []string{"file body"}},
+		{`{"success":true,"diff":"-a\n+b"}`, []string{"-a\n+b"}},
+		{`{"success":false,"error":"nope"}`, []string{"nope"}},
+		{`{"matches":3}`, []string{`{"matches":3}`}},
+		{`"bare string"`, []string{"bare string"}},
+		{`[1,2]`, []string{`[1,2]`}},
+		{`null`, nil},
+	}
+	for _, tt := range tests {
+		var got []string
+		for _, b := range toolResultBlocks(json.RawMessage(tt.raw)) {
+			got = append(got, b["text"])
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("toolResultBlocks(%s) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}
+
+// Installed servers send the result as JSON inside a string, with is_error
+// alongside; both must be read.
+func TestTranslate_ToolResultEncodedAsString(t *testing.T) {
+	tr := newTranslator()
+	for _, payload := range []string{
+		`{"tool_id":"c1","name":"terminal","is_error":false,"result":"{\"output\":\"oops\",\"exit_code\":2,\"error\":null}"}`,
+		`{"tool_id":"c1","name":"terminal","is_error":true,"result":"{\"output\":\"oops\"}"}`,
+	} {
+		events, _ := tr.Translate(rpc.Notification{Method: "event", Params: json.RawMessage(
+			`{"type":"tool.complete","session_id":"s1","payload":` + payload + `}`)})
+		if len(events) != 1 {
+			t.Fatalf("events = %d, want 1", len(events))
+		}
+		data := decodeToolData(t, events[0])
+		got, _ := json.Marshal(data["result"])
+		if data["isError"] != true || string(got) != `{"content":[{"text":"oops","type":"text"}]}` {
+			t.Errorf("payload %s: isError=%v result=%s", payload, data["isError"], got)
 		}
 	}
 }

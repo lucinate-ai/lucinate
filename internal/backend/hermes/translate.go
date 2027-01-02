@@ -41,17 +41,71 @@ type toolStartPayload struct {
 	Context string `json:"context"`
 }
 
-// toolCompletePayload is tool.complete. Error state lives in
-// Result.Error / Result.ExitCode — there is no isError flag.
+// toolCompletePayload is tool.complete. Result is tool-specific; servers
+// send it either as an object or as the same object encoded in a string.
+// IsError is absent from older servers.
 type toolCompletePayload struct {
-	ToolID string          `json:"tool_id"`
-	Name   string          `json:"name"`
-	Args   json.RawMessage `json:"args"`
-	Result struct {
-		Output   string  `json:"output"`
-		ExitCode *int    `json:"exit_code"`
-		Error    *string `json:"error"`
-	} `json:"result"`
+	ToolID  string          `json:"tool_id"`
+	Name    string          `json:"name"`
+	Args    json.RawMessage `json:"args"`
+	Result  json.RawMessage `json:"result"`
+	IsError bool            `json:"is_error"`
+}
+
+// toolStatus is the part of a tool result that says whether it failed.
+type toolStatus struct {
+	ExitCode *int    `json:"exit_code"`
+	Error    *string `json:"error"`
+}
+
+// decodeToolResult unwraps a result that arrives as a string holding a JSON
+// object. Anything else is returned unchanged.
+func decodeToolResult(raw json.RawMessage) json.RawMessage {
+	var s string
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &s) == nil && json.Unmarshal([]byte(s), &obj) == nil && obj != nil {
+		return json.RawMessage(s)
+	}
+	return raw
+}
+
+// toolResultBlocks splits a tool result into text blocks: the error first,
+// so the one-line card summary leads with it, then whatever textual fields
+// the result has. A result with neither is passed on as JSON.
+func toolResultBlocks(raw json.RawMessage) []map[string]string {
+	var texts []string
+	var s string
+	var obj map[string]json.RawMessage
+	switch {
+	case len(raw) == 0 || string(raw) == "null":
+	case json.Unmarshal(raw, &s) == nil:
+		texts = append(texts, s)
+	case json.Unmarshal(raw, &obj) == nil:
+		known := false
+		for _, key := range []string{"error", "output", "content", "stdout", "stderr", "diff"} {
+			var v string
+			if json.Unmarshal(obj[key], &v) != nil {
+				continue
+			}
+			// A null or empty error is no evidence that the text is here.
+			known = known || key != "error"
+			if v != "" {
+				texts = append(texts, v)
+			}
+		}
+		if !known && len(texts) == 0 {
+			texts = append(texts, string(raw))
+		}
+	default:
+		texts = append(texts, string(raw))
+	}
+	blocks := make([]map[string]string, 0, len(texts))
+	for _, text := range texts {
+		if text != "" {
+			blocks = append(blocks, map[string]string{"type": "text", "text": text})
+		}
+	}
+	return blocks
 }
 
 // Translator converts tui_gateway event notifications into the
@@ -177,23 +231,21 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
 	case "tool.complete":
 		var p toolCompletePayload
 		_ = json.Unmarshal(env.Payload, &p)
-		isError := p.Result.Error != nil && *p.Result.Error != ""
-		if p.Result.ExitCode != nil && *p.Result.ExitCode != 0 {
+		result := decodeToolResult(p.Result)
+		var status toolStatus
+		_ = json.Unmarshal(result, &status)
+		isError := p.IsError || (status.Error != nil && *status.Error != "")
+		if status.ExitCode != nil && *status.ExitCode != 0 {
 			isError = true
-		}
-		text := p.Result.Output
-		if isError && p.Result.Error != nil && *p.Result.Error != "" {
-			text = *p.Result.Error
 		}
 		return []protocol.Event{toolEvent(runID, "result", map[string]any{
 			"phase":      "result",
 			"name":       p.Name,
 			"toolCallId": p.ToolID,
 			"isError":    isError,
-			// Re-wrap into the {content:[{type,text}]} shape the TUI's
-			// tool-error extraction expects.
+			// Re-wrap into the {content:[{type,text}]} shape the TUI reads.
 			"result": map[string]any{
-				"content": []map[string]string{{"type": "text", "text": text}},
+				"content": toolResultBlocks(result),
 			},
 		})}, nil
 
