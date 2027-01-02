@@ -137,8 +137,8 @@ being read, and the replaced one would then time out.
   includes sub-agent sessions, which have keys of their own. A request with no session key is shown
   in whichever chat is open, as it would otherwise be answerable nowhere.
 - **Events off screen.** `AppModel` forwards question traffic to the chat model from every view,
-  because the gateway does not send a request twice. Pending approvals are also listed on opening a
-  chat and after a reconnect.
+  because the gateway does not send a request twice. Pending approvals and Hermes asks are also
+  listed on opening a chat and after a reconnect.
 - **Nothing unread.** A command too long for the panel shows its head and tail, and the whole text
   goes to the transcript. Control and format characters in gateway text are spelt out rather than
   stripped, so they cannot hide part of a command.
@@ -147,7 +147,7 @@ being read, and the replaced one would then time out.
 
 Questions follow the same rules for other sessions, off-screen events and unread text. Their panel
 (`questionform.go`) takes `[]backend.Question` with a submit and a skip function and knows nothing
-about the gateway, so another backend can drive it.
+about the gateway; Hermes clarify, sudo and secret requests use it too (`asks.go`).
 
 - **Own input field.** Typed answers do not go through the composer, which cannot mask, feeds input
   history and keeps its contents as a draft. Secrets follow the same ownership rule as other asks:

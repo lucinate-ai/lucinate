@@ -78,16 +78,17 @@ func approvalData(withAlways bool) map[string]any {
 }
 
 func clarifyData(choices []string) map[string]any {
-	data := map[string]any{
+	q := backend.Question{ID: "q0", Text: "Which file should I edit?", Custom: len(choices) > 0}
+	for _, c := range choices {
+		q.Options = append(q.Options, backend.QuestionOption{Label: c})
+	}
+	return map[string]any{
 		"sessionKey": "live1",
 		"requestId":  "req2",
+		"token":      "8",
 		"kind":       "clarify",
-		"question":   "Which file should I edit?",
+		"questions":  []backend.Question{q},
 	}
-	if choices != nil {
-		data["choices"] = choices
-	}
-	return data
 }
 
 func TestAskApproval_YesAllowsOnce(t *testing.T) {
@@ -245,69 +246,6 @@ func TestAskApproval_AlwaysOnlyWhenOffered(t *testing.T) {
 	})
 }
 
-func TestAskClarify_ChoiceByNumber(t *testing.T) {
-	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
-	m := newAskTestModel(t, fb)
-	m = feedAsk(t, m, clarifyData([]string{"main.go", "README.md"}))
-
-	m, cmd := pressKey(m, '2', "2")
-	if cmd == nil {
-		t.Fatal("no respond command")
-	}
-	_ = cmd()
-	if len(fb.responses) != 1 || fb.responses[0].Answer != "README.md" || fb.responses[0].Kind != "clarify" {
-		t.Fatalf("responses = %+v", fb.responses)
-	}
-	if line := lastSystemLine(m); line != "answered: README.md" {
-		t.Fatalf("transcript line = %q", line)
-	}
-}
-
-func TestAskClarify_FreeTextAndEsc(t *testing.T) {
-	t.Run("free text", func(t *testing.T) {
-		fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
-		m := newAskTestModel(t, fb)
-		m = feedAsk(t, m, clarifyData(nil))
-
-		for _, r := range []rune("main.go") {
-			m, _ = pressKey(m, r, string(r))
-		}
-		if m.ask == nil || m.ask.answer != "main.go" {
-			t.Fatalf("answer buffer = %+v", m.ask)
-		}
-		if m.textarea.Value() != "" {
-			t.Fatalf("composer was edited: %q", m.textarea.Value())
-		}
-
-		m, cmd := pressKey(m, tea.KeyEnter, "")
-		if cmd == nil {
-			t.Fatal("no respond command")
-		}
-		_ = cmd()
-		if len(fb.responses) != 1 || fb.responses[0].Answer != "main.go" {
-			t.Fatalf("responses = %+v", fb.responses)
-		}
-	})
-
-	t.Run("esc skips with empty answer", func(t *testing.T) {
-		fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
-		m := newAskTestModel(t, fb)
-		m = feedAsk(t, m, clarifyData(nil))
-
-		m, cmd := pressKey(m, tea.KeyEsc, "")
-		if cmd == nil {
-			t.Fatal("no respond command")
-		}
-		_ = cmd()
-		if len(fb.responses) != 1 || fb.responses[0].Answer != "" {
-			t.Fatalf("responses = %+v", fb.responses)
-		}
-	})
-}
-
-// A typed draft is the user's work: while the composer is non-empty every
-// key, answer keys included, goes to the textarea as normal. No answer is
-// sent and the panel stays open.
 func TestAskApproval_DraftIsNotEaten(t *testing.T) {
 	fb := &askRecordingBackend{fakeBackend: newFakeBackend()}
 	m := newAskTestModel(t, fb)

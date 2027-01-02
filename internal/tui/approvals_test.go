@@ -268,9 +268,10 @@ func TestAsk_HermesAsksQueue(t *testing.T) {
 	if m.ask == nil || m.ask.requestID != "req2" {
 		t.Fatalf("ask = %+v, want the queued clarify", m.ask)
 	}
+	m.ask.holdUntil = time.Time{}
 	m, cmd = answer(m, '1')
 	cmd()
-	if m.ask != nil || len(b.responses) != 2 || b.responses[1].Answer != "main.go" {
+	if m.ask != nil || len(b.responses) != 2 || b.responses[1].Answers["q0"][0] != "main.go" {
 		t.Fatalf("ask=%+v responses=%+v", m.ask, b.responses)
 	}
 }

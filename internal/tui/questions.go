@@ -263,7 +263,7 @@ func (m *chatModel) applyFormSent(msg formSentMsg) {
 			msg.ask.form.title(0))})
 	default:
 		m.insertNote(chatMessage{role: "system", errMsg: fmt.Sprintf("could not answer the question: %v", msg.err)})
-		if !m.closedQuestions.contains(id) && m.findQuestion(id) == nil {
+		if !m.closedQuestions.contains(id) && m.findQuestion(id) == nil && !m.holdsAsk(msg.ask) {
 			msg.ask.form.forgetSecrets()
 			if eventBelongsToSession(msg.ask.sessionKey, m.sessionKey, m.agentID) {
 				m.requeueAsk(msg.ask)

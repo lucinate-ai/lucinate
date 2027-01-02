@@ -16,6 +16,19 @@ Contracts read from Hermes 1.1.2 (`tui_gateway`):
   `choices`. `approval.respond {session_id, request_id, choice}` returns `{resolved: n}`.
 - `approval.received` only acknowledges display and does not affect the approval timeout.
 
+A dashboard that relays to a separate session owner behaves differently for approval and clarify,
+observed against 1.1.2:
+
+- The prompt is an `approval.request` / `clarify.request` event
+  (`prompt_id`, `execution_generation`, one question each), withdrawn by `*.settled`, listed in a
+  resume's `prompts`, and answered by `approval.respond` / `clarify.respond` with
+  `{session_id, prompt_id, execution_generation, choice|answer}` → `{status}`.
+- The relay rewrites these into the server requests above (`relay-prompt-<prompt_id>`) only once
+  the socket has sent an older request shape, which `prompt.submit` is. A new socket that has only
+  resumed therefore receives events, and a response frame for a prompt it was never sent is
+  dropped.
+- `sudo` and `secret` stay server requests and appear in `open_requests`.
+
 ## Goals / Non-Goals
 
 **Goals:** every Hermes ask answerable, secrets kept nowhere, asks surviving a reconnect or restart.
@@ -28,6 +41,9 @@ Contracts read from Hermes 1.1.2 (`tui_gateway`):
 **Reuse the question form.** Clarify, sudo and secret become `backend.Question`s carried on the
 `ask` event; the form submits through `RespondAsk` with `Answers`, nil meaning skipped. Approvals
 keep their one-key panel.
+
+**Both wires name one ask.** Asks are identified by prompt id, whichever form raised them, and the
+most recent form decides how the answer is sent.
 
 **A failed send keeps the ask.** The backend puts the entry back, so the form returns with secrets
 cleared, as gateway questions do.
@@ -45,3 +61,7 @@ after history loads and after reconnecting, which also covers returning to a ses
   session would be withdrawn on reconnect until the server sends it again.
 - Asks of a session other than the one on screen are still neither shown nor announced.
 - A secret spanning several lines cannot be entered.
+- A batched schedule approval needs the jobs to keep (`include`), which the panel does not offer;
+  allowing one by prompt is refused by the server.
+- `sudo`, `secret` and the direct (non-relayed) request path were read from the source and tested
+  against a stand-in, not run against Hermes.

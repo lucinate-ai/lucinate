@@ -125,3 +125,27 @@ one already held.
 - **WHEN** the user allows it once
 - **THEN** the backend calls `approval.respond` with its `request_id` and `once`
 - **AND** a `resolved` count of zero is reported as no longer pending
+
+### Requirement: Session owner prompts are answered
+
+The backend SHALL surface `approval.request` and `clarify.request` events and resumed `prompts` as
+asks, SHALL answer them with `approval.respond` or `clarify.respond` naming `prompt_id` and
+`execution_generation`, and SHALL withdraw them on `*.settled`. A prompt also received as a server
+request SHALL be one ask.
+
+#### Scenario: A clarify prompt
+
+- **WHEN** a `clarify.request` event arrives and the user answers
+- **THEN** the backend calls `clarify.respond` with the answer, a multi-selection being a JSON array
+  in a string
+
+#### Scenario: Restored on a new socket
+
+- **GIVEN** a relayed server request held when the connection drops
+- **WHEN** the resumed snapshot lists it in `prompts`
+- **THEN** it is answered by RPC, not by a response frame
+
+#### Scenario: Already resolved
+
+- **WHEN** the respond call reports `already_resolved`
+- **THEN** the answer is reported as no longer pending

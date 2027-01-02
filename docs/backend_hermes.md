@@ -77,8 +77,8 @@ captured from the live gateway (`testdata/events/`). The quirks worth knowing:
 ## Interactive asks are server→client JSON-RPC requests
 
 A live run corrected the first cut of this section twice over. The gateway does **not**
-send `approval.request`/`clarify.request` notifications, and there is no
-`approval.respond` RPC. It sends JSON-RPC **requests** to the client —
+send `approval.request`/`clarify.request` notifications. It sends JSON-RPC **requests** to
+the client —
 `{"jsonrpc":"2.0","id":7,"method":"approval","params":{…}}` — and only to a client that
 first advertised the capability:
 
@@ -107,31 +107,70 @@ the backend uses to find the pending request; a non-numeric, non-string id on a 
 logged and ignored. The token is deliberately not called an id: `backend.AskBackend` is a
 shared interface, and the JSON-RPC transport is a Hermes detail the TUI should not know.
 
-`approval` params carry `prompt_id` (older casts used `request_id`; both accepted,
-`prompt_id` wins), `command`, `description`, `choices` and sometimes `cwd`. The backend
-turns them into an `ask` agent event carrying `token`, `requestId`, `kind`, `command`,
-`description`, `choices`; the TUI answers with the choice the user picked and the backend
-writes `{"choice": …}` for that request. The gateway **forces a deny when the choice is not
-one of the offered `choices`**, so the panel maps its keys onto the payload's vocabulary —
+`approval` params carry `request_id` (older casts used `prompt_id`; both accepted),
+`command`, `description`, `choices` and sometimes `cwd`. The backend turns them into an
+`ask` agent event carrying `token`, `requestId`, `kind`, `command`, `description`,
+`choices`; the TUI answers with the choice the user picked and the backend writes
+`{"choice": …}` for that request. The gateway **forces a deny when the choice is not one
+of the offered `choices`**, so the panel maps its keys onto the payload's vocabulary —
 `y` → `once`/`allow-once`/`approve`, `s` → `session`, `a` → `always`, `n`/`esc` → `deny` —
 and the backend replaces anything outside the list with `deny`.
 
-`clarify` params carry `questions[]` (each `qid`, `question`, `choices`, `multi_select`).
-This client renders a single-question panel (the first question) and answers the rest
-`null`: the result is `{"answers": {qid: text|null}, "outcome": "submitted"|"cancelled"}`.
+The other kinds reach the TUI as `backend.Question`s on the event's `questions` and are
+answered in the question panel (`AskResponse.Answers`, nil to skip):
 
-`sudo` and `secret` are answered **`-32601` at once** (the documented fast-fail for a
-client without that handler), so the gateway settles them instead of waiting, and a
-`System:` notice in the transcript says the input was declined and why. They need masked
-input this client does not own.
+| Request | Params used | Response |
+| --- | --- | --- |
+| `clarify` | `questions[{qid, question, choices, multi_select}]`, `answers` | `{"answers": {qid: text\|null}, "outcome": "submitted"\|"cancelled"}` |
+| `sudo` | `command` | `{"value": …}`, `""` to skip |
+| `secret` | `env_var`, `prompt` | `{"value": …}`, `""` to skip |
 
-A `request.cancel` notification withdraws an open ask: the backend drops its pending entry
-(no late answer) and emits an `ask` event of kind `cancel`, which closes the panel.
+A multi-select answer is a JSON array inside the string. `answers` on a replayed clarify
+holds questions already locked by another client; they are not asked again, and the server
+merges them into the response. Sudo and secret values are written only to the response
+frame, never to a log.
+
+A `request.cancel` notification (`{id, method, reason}`, `id` being the JSON-RPC id)
+withdraws an open ask: the backend drops its pending entry and emits an `ask` event of kind
+`cancel`, which closes the panel.
 
 Every pending ask has an **`askTimeout`** (default 10 minutes, `Options.AskTimeout`). If
-nobody answers, the backend responds deny (approval) or cancelled (clarify) for the same
-rpc id and shows a timeout line in the transcript, so a turn can never hang unnoticed.
-Answering stops the timer; an answer that arrives after expiry is logged and dropped.
+nobody answers, the backend denies (approval) or skips (the rest) and shows a timeout line
+in the transcript, so a turn can never hang unnoticed. The gateway has its own, often
+shorter, waits and withdraws the request when one lapses. An answer for an ask no longer
+pending is not sent and is reported as such; one that could not be written stays pending.
+
+Ask events carry the session key the TUI holds, not the live handle, which differs for a
+session resumed by its stored id.
+
+### Prompts from a session owner
+
+A dashboard that relays to a separate session owner sends approval and clarify as events
+instead: `approval.request` / `clarify.request` (`prompt_id`, `execution_generation`, one
+question per prompt), withdrawn by `*.settled`, and answered with `approval.respond` /
+`clarify.respond {session_id, prompt_id, execution_generation, choice|answer}`.
+
+The relay rewrites them into the server requests above, with ids `relay-prompt-<prompt_id>`,
+only once a socket has sent an older request shape (`prompt.submit` without a submission id
+is one). So a socket that has just reconnected and resumed gets events, and a response frame
+for a prompt it was never sent is dropped. The backend handles both forms, identifies the
+ask by prompt id, and answers in the way the most recent form calls for.
+
+### Restoring pending asks
+
+The gateway keeps unanswered requests across a disconnect and does not push them again.
+
+- `session.resume` returns server requests as `open_requests: [{id, method, params}]` and an
+  owner's approval and clarify prompts as `prompts`. The backend adopts both. After a
+  reconnect, held asks the snapshot no longer lists are withdrawn.
+- The chat then calls `PendingAsks` (`backend.AskRestoreBackend`), after loading history
+  and after reconnecting, so returning to a session shows its asks too.
+- `PendingAsks` also reads `approval.pending`, the whole approval queue. An approval known
+  only from there has no request id to respond to and is answered with
+  `approval.respond {session_id, request_id, choice}`; `{"resolved": 0}` means it had
+  already ended.
+
+`approval.received` only acknowledges that a card was shown and is not sent.
 
 ## Integration harness
 

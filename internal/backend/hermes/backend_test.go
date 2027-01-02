@@ -3,6 +3,7 @@ package hermes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -535,9 +536,16 @@ func TestChatAbort_SurfacesAborted(t *testing.T) {
 	waitChatEvent(t, b, "aborted")
 }
 
-// waitAskEvent reads events until an ask-stream agent event arrives and
-// returns its data map.
+// waitAskEvent returns the data map of the next ask event.
 func waitAskEvent(t *testing.T, b *Backend) map[string]any {
+	t.Helper()
+	var ae protocol.AgentEvent
+	_ = json.Unmarshal(nextAskEvent(t, b).Payload, &ae)
+	return ae.Data
+}
+
+// nextAskEvent reads events until an ask-stream agent event arrives.
+func nextAskEvent(t *testing.T, b *Backend) protocol.Event {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
 	for {
@@ -550,7 +558,7 @@ func waitAskEvent(t *testing.T, b *Backend) map[string]any {
 			if json.Unmarshal(ev.Payload, &ae) != nil || ae.Stream != "ask" {
 				continue
 			}
-			return ae.Data
+			return ev
 		case <-deadline:
 			t.Fatalf("timed out waiting for an ask event")
 		}
@@ -752,66 +760,6 @@ func TestServerRequest_ChoiceOutsideOfferedBecomesDeny(t *testing.T) {
 	}
 }
 
-// clarify carries questions[]; the answer is {answers:{qid:text}, outcome}.
-func TestServerRequest_ClarifyAnswered(t *testing.T) {
-	g := newFakeGateway(t, "tok")
-	b := newTestBackend(t, g, "tok")
-	connectBackend(t, b)
-
-	g.request(9, "clarify", map[string]any{
-		"session_id": "live1",
-		"questions": []map[string]any{
-			{"qid": "q0", "question": "Which file?", "choices": []string{"main.go", "README.md"}, "multi_select": false},
-		},
-	})
-	data := waitAskEvent(t, b)
-	if data["kind"] != "clarify" || data["token"] != "9" {
-		t.Fatalf("ask data = %+v", data)
-	}
-	if data["question"] != "Which file?" {
-		t.Fatalf("question = %v", data["question"])
-	}
-	if _, ok := data["questions"].([]any); !ok {
-		t.Fatalf("questions missing: %+v", data)
-	}
-	g.assertNoResponse(t, 9, 100*time.Millisecond)
-
-	if err := b.RespondAsk(context.Background(), backend.AskResponse{
-		SessionKey: "live1", RequestID: "rpc-9", Token: rawID(9), Kind: "clarify", Answer: "README.md",
-	}); err != nil {
-		t.Fatalf("RespondAsk: %v", err)
-	}
-	res := g.waitResponse(9)
-	var out struct {
-		Answers map[string]any `json:"answers"`
-		Outcome string         `json:"outcome"`
-	}
-	_ = json.Unmarshal(res.Result, &out)
-	if out.Outcome != "submitted" || out.Answers["q0"] != "README.md" {
-		t.Fatalf("clarify response = %s", res.Result)
-	}
-}
-
-// sudo/secret are answered -32601 at once so the gateway does not wait, and
-// no panel is raised.
-func TestServerRequest_SudoFastFails(t *testing.T) {
-	for _, method := range []string{"sudo", "secret"} {
-		t.Run(method, func(t *testing.T) {
-			g := newFakeGateway(t, "tok")
-			b := newTestBackend(t, g, "tok")
-			connectBackend(t, b)
-
-			g.request(10, method, map[string]any{"prompt_id": "p3", "session_id": "live1"})
-			res := g.waitResponse(10)
-			if res.Error == nil || res.Error.Code != -32601 {
-				t.Fatalf("%s response = %+v", method, res)
-			}
-			waitSystemNotice(t, b, method+" input — declined")
-			assertNoAskEvent(t, b, 100*time.Millisecond)
-		})
-	}
-}
-
 // An unanswered ask is answered deny/cancelled once the shortened timeout
 // fires, and a late answer is dropped.
 func TestServerRequest_TimeoutResponds(t *testing.T) {
@@ -837,8 +785,8 @@ func TestServerRequest_TimeoutResponds(t *testing.T) {
 
 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
 		RequestID: "p4", Token: rawID(11), Kind: "approval", Choice: "once",
-	}); err != nil {
-		t.Fatalf("late RespondAsk should be a no-op: %v", err)
+	}); !errors.Is(err, backend.ErrQuestionGone) {
+		t.Fatalf("late RespondAsk = %v", err)
 	}
 	g.assertNoResponse(t, 11, 100*time.Millisecond)
 }
@@ -861,8 +809,8 @@ func TestServerRequest_CancelDropsPending(t *testing.T) {
 
 	if err := b.RespondAsk(context.Background(), backend.AskResponse{
 		RequestID: "p5", Token: rawID(12), Kind: "approval", Choice: "once",
-	}); err != nil {
-		t.Fatalf("RespondAsk: %v", err)
+	}); !errors.Is(err, backend.ErrQuestionGone) {
+		t.Fatalf("RespondAsk = %v", err)
 	}
 	g.assertNoResponse(t, 12, 100*time.Millisecond)
 }

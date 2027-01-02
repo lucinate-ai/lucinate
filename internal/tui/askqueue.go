@@ -24,7 +24,7 @@ const askKeyHold = 500 * time.Millisecond
 // question.
 func isAskTraffic(msg tea.Msg) bool {
 	switch msg := msg.(type) {
-	case askAnsweredMsg, approvalsLoadedMsg, approvalResolvedMsg, approvalExpiredMsg,
+	case askAnsweredMsg, asksLoadedMsg, approvalsLoadedMsg, approvalResolvedMsg, approvalExpiredMsg,
 		questionsLoadedMsg, formSentMsg, formPasteMsg:
 		return true
 	case GatewayEventMsg:
@@ -52,7 +52,13 @@ func (a *pendingAsk) sameAs(b *pendingAsk) bool {
 	if a.form != nil || b.form != nil {
 		return a.form != nil && b.form != nil && a.kind == b.kind && a.requestID == b.requestID
 	}
-	return a.requestID == b.requestID && a.token == b.token
+	// A restored approval has no token until its open request is seen again.
+	return a.requestID == b.requestID && (a.requestID != "" || a.token == b.token)
+}
+
+// holdsAsk reports whether p is on screen or waiting.
+func (m *chatModel) holdsAsk(p *pendingAsk) bool {
+	return m.ask != nil && m.ask.sameAs(p) || slices.ContainsFunc(m.askQueue, p.sameAs)
 }
 
 // enqueueAsk shows p, or puts it behind the question already on screen. A
@@ -64,7 +70,7 @@ func (m *chatModel) enqueueAsk(p *pendingAsk) {
 	}
 	for _, have := range held {
 		if have.sameAs(p) {
-			p.answer, p.holdUntil = have.answer, have.holdUntil
+			p.holdUntil = have.holdUntil
 			if have.form != nil {
 				p.form = have.form // keeps what has been answered so far
 			}
@@ -138,3 +144,6 @@ func isLiveRow(msg chatMessage) bool {
 func isPendingExecRow(msg chatMessage) bool {
 	return msg.role == "system" && (msg.content == "running..." || msg.content == "running on gateway...")
 }
+
+// holdAsk restarts the key hold on the question on screen.
+func (m *chatModel) holdAsk() { m.ask.holdUntil = time.Now().Add(askKeyHold) }

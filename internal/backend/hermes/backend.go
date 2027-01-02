@@ -83,64 +83,6 @@ type Options struct {
 	AskTimeout time.Duration
 }
 
-// clarifyQuestion is one entry of a server→client clarify request's
-// questions array.
-type clarifyQuestion struct {
-	QID         string   `json:"qid"`
-	Question    string   `json:"question"`
-	Choices     []string `json:"choices"`
-	MultiSelect bool     `json:"multi_select"`
-}
-
-// serverAskParams is the params object of an inbound approval or clarify
-// request. The gateway's live shape uses request_id (older casts used
-// prompt_id); both are accepted. Everything except the id is optional so
-// one missing key never fails the whole request.
-type serverAskParams struct {
-	SessionID   string            `json:"session_id"`
-	PromptID    string            `json:"prompt_id"`
-	RequestID   string            `json:"request_id"`
-	Command     string            `json:"command"`
-	Description string            `json:"description"`
-	Question    string            `json:"question"`
-	Choices     []string          `json:"choices"`
-	Cwd         string            `json:"cwd"`
-	Questions   []clarifyQuestion `json:"questions"`
-}
-
-// id returns the ask's stable payload id, falling back to the JSON-RPC
-// request id when the payload carries neither prompt_id nor request_id.
-func (p serverAskParams) id(rpcID json.RawMessage) string {
-	if p.PromptID != "" {
-		return p.PromptID
-	}
-	if p.RequestID != "" {
-		return p.RequestID
-	}
-	return "rpc-" + strings.Trim(string(rpcID), `"`)
-}
-
-// pendingAsk is one server→client ask the backend has forwarded to the
-// client and is waiting on. The answer is the JSON-RPC response for
-// rpcID. done is closed when it is answered or withdrawn, stopping the
-// timeout watcher.
-type pendingAsk struct {
-	// rpcID is the request id exactly as the gateway sent it (a JSON
-	// string "srq-…" on the live gateway), so the answer can echo it.
-	rpcID       json.RawMessage
-	method      string // "approval" | "clarify"
-	requestID   string
-	sessionID   string
-	command     string
-	description string
-	question    string
-	choices     []string
-	cwd         string
-	questions   []clarifyQuestion
-	timer       *time.Timer
-	done        chan struct{}
-}
-
 // session tracks the two id-spaces the gateway exposes: the short live
 // handle (used by prompt.submit / session.history / session.usage /
 // session.interrupt during a connection) and the timestamped stored id
@@ -170,8 +112,10 @@ type Backend struct {
 	closed   bool
 
 	askTimeout     time.Duration
-	pendingAsks    map[string]*pendingAsk // raw JSON-RPC request id → outstanding ask
-	serverRequests []string               // what client.capabilities reported the gateway will send us
+	pendingAsks    map[string]*pendingAsk // pendingAsk.key → outstanding ask
+	answeredAsks   map[string]bool        // request ids answered, which a stale approval list must not revive
+	askSeq         int
+	serverRequests []string // what client.capabilities reported the gateway will send us
 }
 
 // New constructs a Backend. BaseURL defaults to the local dashboard
@@ -197,6 +141,8 @@ func New(opts Options) (*Backend, error) {
 		sessions:    make(map[string]*session),
 		askTimeout:  opts.AskTimeout,
 		pendingAsks: make(map[string]*pendingAsk),
+
+		answeredAsks: make(map[string]bool),
 	}, nil
 }
 
@@ -352,289 +298,23 @@ func (b *Backend) pump(cli *rpc.Client) {
 // handleNotification translates one server push and drops any withdrawn
 // ask it reports.
 func (b *Backend) handleNotification(n rpc.Notification) {
+	if b.handlePromptEvent(n) {
+		return
+	}
 	b.mu.Lock()
 	events, cancel := b.tr.Translate(n)
 	if cancel != nil {
-		b.cancelAskLocked(cancel.RequestID)
+		if gone := b.cancelAskLocked(cancel.RequestID); len(gone) > 0 {
+			events = nil
+			for _, pa := range gone {
+				events = append(events, askCancelEvent("", b.askKeyLocked(pa.sessionID), pa.requestID))
+			}
+		}
 	}
 	b.mu.Unlock()
 	for _, ev := range events {
 		b.emit(ev)
 	}
-}
-
-// handleServerRequest answers one server→client JSON-RPC request. The
-// gateway sends approval/clarify/sudo/secret here after the client
-// advertised server_requests; an unknown method (and the two input kinds
-// this client does not own) is answered -32601 so the gateway settles it
-// at once instead of waiting for a callback that will never come.
-func (b *Backend) handleServerRequest(cli *rpc.Client, req rpc.Request) {
-	switch req.Method {
-	case "approval":
-		b.startApproval(cli, req)
-	case "clarify":
-		b.startClarify(cli, req)
-	case "sudo", "secret":
-		if err := cli.RespondError(req.ID, -32601, "method not found: "+req.Method+" input is not supported by this client"); err != nil {
-			slog.Debug("respond -32601 failed", "method", req.Method, "err", err)
-		}
-		// Say so in the transcript: the turn carries on without the input,
-		// and the user should know why.
-		var p serverAskParams
-		_ = json.Unmarshal(req.Params, &p)
-		b.mu.Lock()
-		notice := b.tr.InjectSystemLine(p.SessionID, declinedInputNotice(req.Method))
-		b.mu.Unlock()
-		b.emit(notice)
-	default:
-		if err := cli.RespondError(req.ID, -32601, "method not found: "+req.Method); err != nil {
-			slog.Debug("respond -32601 failed", "method", req.Method, "err", err)
-		}
-	}
-}
-
-// startApproval forwards one approval request to the client and arms its
-// timeout. The user's answer is the JSON-RPC response for req.ID.
-func (b *Backend) startApproval(cli *rpc.Client, req rpc.Request) {
-	var p serverAskParams
-	_ = json.Unmarshal(req.Params, &p)
-	pa := &pendingAsk{
-		rpcID:       req.ID,
-		method:      "approval",
-		requestID:   p.id(req.ID),
-		sessionID:   p.SessionID,
-		command:     p.Command,
-		description: p.Description,
-		question:    p.Question,
-		choices:     p.Choices,
-		cwd:         p.Cwd,
-		timer:       time.NewTimer(b.askTimeout),
-		done:        make(chan struct{}),
-	}
-	b.mu.Lock()
-	b.pendingAsks[string(req.ID)] = pa
-	b.mu.Unlock()
-	go b.watchAskTimeout(cli, pa)
-	b.emit(askAgentEvent(pa))
-}
-
-// startClarify forwards one clarify request. The gateway sends a
-// questions array; this client renders a single-question panel (the first
-// question) and answers the rest null.
-func (b *Backend) startClarify(cli *rpc.Client, req rpc.Request) {
-	var p serverAskParams
-	_ = json.Unmarshal(req.Params, &p)
-	questions := p.Questions
-	if len(questions) == 0 && p.Question != "" {
-		questions = []clarifyQuestion{{QID: "q0", Question: p.Question, Choices: p.Choices}}
-	}
-	pa := &pendingAsk{
-		rpcID:     req.ID,
-		method:    "clarify",
-		requestID: p.id(req.ID),
-		sessionID: p.SessionID,
-		questions: questions,
-		timer:     time.NewTimer(b.askTimeout),
-		done:      make(chan struct{}),
-	}
-	if len(questions) > 0 {
-		pa.question = questions[0].Question
-		pa.choices = questions[0].Choices
-	}
-	b.mu.Lock()
-	b.pendingAsks[string(req.ID)] = pa
-	b.mu.Unlock()
-	go b.watchAskTimeout(cli, pa)
-	b.emit(askAgentEvent(pa))
-}
-
-// askAgentEvent builds the "ask" agent event for one pending request. The
-// Data keys are the TUI's contract; empty optional fields are omitted.
-func askAgentEvent(pa *pendingAsk) protocol.Event {
-	data := map[string]any{
-		"sessionKey": pa.sessionID,
-		"requestId":  pa.requestID,
-		"token":      string(pa.rpcID),
-		"kind":       pa.method,
-	}
-	if pa.command != "" {
-		data["command"] = pa.command
-	}
-	if pa.description != "" {
-		data["description"] = pa.description
-	}
-	if pa.cwd != "" {
-		data["cwd"] = pa.cwd
-	}
-	if pa.question != "" {
-		data["question"] = pa.question
-	}
-	if len(pa.choices) > 0 {
-		data["choices"] = pa.choices
-	}
-	if len(pa.questions) > 0 {
-		qs := make([]map[string]any, 0, len(pa.questions))
-		for _, q := range pa.questions {
-			qm := map[string]any{"qid": q.QID, "question": q.Question, "multiSelect": q.MultiSelect}
-			if len(q.Choices) > 0 {
-				qm["choices"] = q.Choices
-			}
-			qs = append(qs, qm)
-		}
-		data["questions"] = qs
-	}
-	return protocol.Event{
-		EventName: protocol.EventAgent,
-		Payload:   mustMarshal(protocol.AgentEvent{Stream: "ask", Data: data}),
-	}
-}
-
-// watchAskTimeout denies/cancels an ask nobody answered within askTimeout,
-// so a turn blocked on a question the user walked away from cannot hang.
-// An answered or withdrawn ask closes done and the watcher returns.
-func (b *Backend) watchAskTimeout(cli *rpc.Client, pa *pendingAsk) {
-	select {
-	case <-pa.timer.C:
-	case <-pa.done:
-		return
-	}
-	b.mu.Lock()
-	key := string(pa.rpcID)
-	if b.pendingAsks[key] != pa {
-		b.mu.Unlock()
-		return
-	}
-	delete(b.pendingAsks, key)
-	notice := b.tr.InjectSystemLine(pa.sessionID, askTimeoutNotice(pa.method))
-	b.mu.Unlock()
-
-	b.emit(notice)
-	if err := b.respondServerAsk(cli, pa, "deny", ""); err != nil {
-		slog.Debug("ask timeout respond failed", "err", err, "request_id", pa.requestID)
-	}
-}
-
-// askTimeoutNotice is the transcript line for an ask that expired
-// unanswered.
-func askTimeoutNotice(method string) string {
-	return fmt.Sprintf("Hermes's %s request timed out — %s.", method, map[string]string{
-		"approval": "denied",
-		"clarify":  "skipped",
-	}[method])
-}
-
-// declinedInputNotice is the transcript line for a sudo or secret request,
-// which this client declines because it has no password or secret input.
-func declinedInputNotice(method string) string {
-	return fmt.Sprintf("Hermes asked for %s input — declined; lucinate cannot enter passwords or secrets. "+
-		"Configure the profile so the task does not need it.", method)
-}
-
-// takeAskLocked removes an ask from the pending set and reports it. It
-// matches on the JSON-RPC id first, then on the payload's request id (the
-// only key a request.cancel notification carries).
-func (b *Backend) takeAskLocked(rpcID, requestID string) *pendingAsk {
-	if rpcID != "" {
-		if pa, ok := b.pendingAsks[rpcID]; ok {
-			delete(b.pendingAsks, rpcID)
-			pa.timer.Stop()
-			close(pa.done)
-			return pa
-		}
-	}
-	if requestID != "" {
-		for id, pa := range b.pendingAsks {
-			if pa.requestID == requestID {
-				delete(b.pendingAsks, id)
-				pa.timer.Stop()
-				close(pa.done)
-				return pa
-			}
-		}
-	}
-	return nil
-}
-
-// cancelAskLocked drops every pending ask matching requestID. request.cancel
-// names only the payload id, so the panel's rpc id is not needed.
-func (b *Backend) cancelAskLocked(requestID string) {
-	for id, pa := range b.pendingAsks {
-		if pa.requestID != requestID {
-			continue
-		}
-		delete(b.pendingAsks, id)
-		pa.timer.Stop()
-		close(pa.done)
-	}
-}
-
-// RespondAsk answers a pending ask. An answer for an ask that is no longer
-// pending (expired, withdrawn, or answered twice) is logged and dropped
-// rather than sent again.
-func (b *Backend) RespondAsk(ctx context.Context, resp backend.AskResponse) error {
-	b.mu.Lock()
-	pa := b.takeAskLocked(resp.Token, resp.RequestID)
-	cli := b.cli
-	b.mu.Unlock()
-	if pa == nil {
-		slog.Debug("ask answer dropped: no pending ask", "request_id", resp.RequestID, "token", resp.Token)
-		return nil
-	}
-	if cli == nil {
-		return fmt.Errorf("hermes gateway not connected")
-	}
-	return b.respondServerAsk(cli, pa, resp.Choice, resp.Answer)
-}
-
-// respondServerAsk writes the JSON-RPC response for one pending ask.
-// Approval returns {"choice": …} with a choice that must be among the
-// offered ones (anything else becomes deny); clarify returns
-// {"answers": {qid: text|null}, "outcome": submitted|cancelled}.
-func (b *Backend) respondServerAsk(cli *rpc.Client, pa *pendingAsk, choice, answer string) error {
-	switch pa.method {
-	case "approval":
-		return cli.Respond(pa.rpcID, map[string]any{"choice": validatedChoice(choice, pa.choices)})
-	case "clarify":
-		answers := make(map[string]any, len(pa.questions))
-		outcome := "submitted"
-		if answer == "" {
-			outcome = "cancelled"
-		}
-		if len(pa.questions) == 0 {
-			answers["q0"] = nil
-			if answer != "" {
-				answers["q0"] = answer
-			}
-		}
-		for i, q := range pa.questions {
-			if i == 0 && answer != "" {
-				answers[q.QID] = answer
-			} else {
-				answers[q.QID] = nil
-			}
-		}
-		return cli.Respond(pa.rpcID, map[string]any{"answers": answers, "outcome": outcome})
-	default:
-		return fmt.Errorf("hermes: unknown ask method %q", pa.method)
-	}
-}
-
-// validatedChoice returns choice when the gateway offered it, otherwise
-// deny. The gateway forces a deny for an unknown choice anyway, so make the
-// contract explicit rather than sending a value it will discard.
-func validatedChoice(choice string, choices []string) string {
-	if len(choices) == 0 {
-		if choice == "" {
-			return "deny"
-		}
-		return choice
-	}
-	for _, c := range choices {
-		if strings.EqualFold(c, choice) {
-			return c
-		}
-	}
-	return "deny"
 }
 
 // advertiseServerRequests tells the gateway this client can answer
@@ -757,6 +437,15 @@ func (b *Backend) resumeActive(ctx context.Context, cli *rpc.Client) {
 	b.mu.Lock()
 	key := b.active
 	sess := b.sessions[key]
+	var before []*pendingAsk
+	params := map[string]any{}
+	if sess != nil {
+		before = b.asksOfLocked(sess.live)
+		params["session_id"] = sess.stored
+		if sess.profile != "" {
+			params["profile"] = sess.profile
+		}
+	}
 	b.mu.Unlock()
 	if sess == nil || sess.stored == "" {
 		return
@@ -764,7 +453,7 @@ func (b *Backend) resumeActive(ctx context.Context, cli *rpc.Client) {
 	callCtx, cancel := context.WithTimeout(ctx, b.opts.ConnectTimeout)
 	defer cancel()
 	var res sessionCreateResult
-	if err := cli.Call(callCtx, "session.resume", map[string]string{"session_id": sess.stored}, &res); err != nil {
+	if err := cli.Call(callCtx, "session.resume", params, &res); err != nil {
 		return
 	}
 	b.mu.Lock()
@@ -772,7 +461,11 @@ func (b *Backend) resumeActive(ctx context.Context, cli *rpc.Client) {
 	if res.StoredSessionID != "" {
 		sess.stored = res.StoredSessionID
 	}
+	events := b.reconcileAsksLocked(before, res.SessionID, res.Prompts, res.OpenRequests)
 	b.mu.Unlock()
+	for _, ev := range events {
+		b.emit(ev)
+	}
 }
 
 // client returns the live rpc client or a retryable error.
@@ -872,6 +565,9 @@ type sessionCreateResult struct {
 		Model       string `json:"model"`
 		ProfileName string `json:"profile_name"`
 	} `json:"info"`
+	// Prompts and OpenRequests are what is still unanswered, on a resume.
+	Prompts      []ownerPrompt `json:"prompts"`
+	OpenRequests []openRequest `json:"open_requests"`
 }
 
 // sessionListEntry is one row of session.list. The id is the stored
@@ -1005,6 +701,7 @@ func (b *Backend) resolve(ctx context.Context, key string) (*session, error) {
 	if profile != "" {
 		b.profile = profile
 	}
+	b.adoptOpenLocked(res.SessionID, res.Prompts, res.OpenRequests)
 	b.mu.Unlock()
 	return sess, nil
 }

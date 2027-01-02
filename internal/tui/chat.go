@@ -139,9 +139,9 @@ func (m *chatModel) applyConnState(next ConnStateMsg) tea.Cmd {
 		m.updateViewport()
 	}
 	if next.Status == client.StatusConnected {
-		// Approvals and questions may have come or gone while the connection
-		// was down.
-		return tea.Batch(m.loadApprovals(), m.loadQuestions())
+		// Asks, approvals and questions may have come or gone while the
+		// connection was down.
+		return tea.Batch(m.loadAsks(), m.loadApprovals(), m.loadQuestions())
 	}
 	return nil
 }
@@ -214,20 +214,17 @@ type chatModel struct {
 	closedQuestions    finalisedRunSet     // the same for question IDs
 }
 
-// pendingAsk is one approval/clarify question the gateway is blocked on.
-// answer holds the free-text clarify buffer — deliberately separate from
-// the composer so nothing typed here can land in the user's draft.
+// pendingAsk is one question the gateway is blocked on.
 type pendingAsk struct {
 	sessionKey  string
 	requestID   string
 	token       string // opaque; echoed back to the backend in the answer
-	kind        string // "approval" | "clarify"
+	kind        string // "approval" | "clarify" | "sudo" | "secret" | questionAsk
 	question    string
 	choices     []string
 	command     string
 	description string
 	cwd         string
-	answer      string
 	approval    *backend.Approval // set for a gateway exec or plugin approval
 	form        *questionForm     // set for a set of questions answered together
 	deadline    time.Time         // when the approval expires; zero if unknown
@@ -867,9 +864,10 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
 		// what they'd see typing it themselves.
 		if len(m.pendingMessages) > 0 && !m.sending {
 			m.sending = true
-			return m, m.drainQueue()
+			return m, tea.Batch(m.drainQueue(), m.loadAsks())
 		}
-		return m, nil
+		// Only now is the session attached, so its asks can be listed.
+		return m, m.loadAsks()
 
 	case agentSwitchFailedMsg:
 		m.appendMessage(chatMessage{role: "system", errMsg: msg.err.Error()})
@@ -1084,6 +1082,9 @@ func (m chatModel) update(msg tea.Msg) (chatModel, tea.Cmd) {
 			m.updateViewport()
 		}
 		return m, nil
+
+	case asksLoadedMsg:
+		return m, m.applyAsks(msg)
 
 	case approvalsLoadedMsg:
 		return m, m.applyApprovals(msg)
@@ -1562,80 +1563,39 @@ func (m *chatModel) handleAskKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		case "y", "a", "s", "n", "esc":
 			return true, nil
 		}
-		if ask.kind == "clarify" {
-			return true, nil
-		}
 	}
 	if ask.approval != nil {
 		return m.handleApprovalKey(key)
 	}
 
-	switch ask.kind {
-	case "approval":
-		var choice, label string
-		switch key {
-		case "y":
-			choice, label = ask.choiceFor("once"), "allow once"
-		case "a":
-			if !ask.offersAlways() {
-				return false, nil
-			}
-			choice, label = ask.choiceFor("always"), "allow always"
-		case "s":
-			if !ask.offersSession() {
-				return false, nil
-			}
-			choice, label = ask.choiceFor("session"), "allow for session"
-		case "n", "esc":
-			choice, label = ask.choiceFor("deny"), "deny"
-		default:
-			return false, nil
-		}
-		return true, m.answerAsk(choice, label)
-
-	case "clarify":
-		if len(ask.choices) > 0 {
-			if key == "esc" {
-				return true, m.answerAsk("", "")
-			}
-			if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-				idx := int(key[0] - '1')
-				if idx >= len(ask.choices) {
-					return false, nil
-				}
-				choice := ask.choices[idx]
-				return true, m.answerAsk(choice, choice)
-			}
-			return false, nil
-		}
-
-		// Free text: the buffer lives on the ask, never in the composer.
-		switch key {
-		case "esc":
-			return true, m.answerAsk("", "")
-		case "enter":
-			return true, m.answerAsk(ask.answer, ask.answer)
-		case "backspace":
-			if ask.answer != "" {
-				_, size := utf8.DecodeLastRuneInString(ask.answer)
-				ask.answer = ask.answer[:len(ask.answer)-size]
-				m.updateViewport()
-			}
-			return true, nil
-		}
-		if t := msg.Text; t != "" && !strings.HasPrefix(key, "ctrl+") && !strings.HasPrefix(key, "alt+") {
-			ask.answer += t
-			m.updateViewport()
-			return true, nil
-		}
+	if ask.kind != "approval" {
 		return false, nil
 	}
-	return false, nil
+	var choice, label string
+	switch key {
+	case "y":
+		choice, label = ask.choiceFor("once"), "allow once"
+	case "a":
+		if !ask.offersAlways() {
+			return false, nil
+		}
+		choice, label = ask.choiceFor("always"), "allow always"
+	case "s":
+		if !ask.offersSession() {
+			return false, nil
+		}
+		choice, label = ask.choiceFor("session"), "allow for session"
+	case "n", "esc":
+		choice, label = ask.choiceFor("deny"), "deny"
+	default:
+		return false, nil
+	}
+	return true, m.answerAsk(choice, label)
 }
 
 // answerAsk closes the panel, records what was answered, and sends the
 // answer through the backend's optional AskBackend capability.
-func (m *chatModel) answerAsk(answer, label string) tea.Cmd {
+func (m *chatModel) answerAsk(choice, label string) tea.Cmd {
 	ask := m.ask
 	m.ask = nil
 
@@ -1661,11 +1621,7 @@ func (m *chatModel) answerAsk(answer, label string) tea.Cmd {
 		RequestID:  ask.requestID,
 		Token:      ask.token,
 		Kind:       ask.kind,
-	}
-	if ask.kind == "approval" {
-		resp.Choice = answer
-	} else {
-		resp.Answer = answer
+		Choice:     choice,
 	}
 	return func() tea.Msg {
 		return askAnsweredMsg{err: b.RespondAsk(context.Background(), resp)}
@@ -1693,7 +1649,7 @@ func (m *chatModel) renderAskPanel() string {
 		lines = m.approvalPanelLines()
 	} else if m.ask.form != nil {
 		lines = m.ask.form.lines(m.askerName(), m.width, m.askBlockRows(), m.formBlocked())
-	} else if m.ask.kind == "approval" {
+	} else {
 		var line string
 		switch {
 		case m.ask.command != "":
@@ -1719,27 +1675,6 @@ func (m *chatModel) renderAskPanel() string {
 		}
 		keys = append(keys, "n deny")
 		lines = append(lines, helpStyle.Render(strings.Join(keys, " · ")))
-	} else {
-		question := m.ask.question
-		if question == "" {
-			question = m.askerName() + " asks a question."
-		}
-		lines = append(lines, m.wrapAskLine(question))
-		if len(m.ask.choices) > 0 {
-			var b strings.Builder
-			for i, choice := range m.ask.choices {
-				if i > 0 {
-					b.WriteString("  ")
-				}
-				fmt.Fprintf(&b, "%d) %s", i+1, choice)
-			}
-			lines = append(lines, m.wrapAskLine(b.String()))
-		} else {
-			if m.ask.answer != "" {
-				lines = append(lines, "› "+m.ask.answer)
-			}
-			lines = append(lines, helpStyle.Render("type your answer, enter to send · esc to skip"))
-		}
 	}
 	if n := len(m.askQueue); n > 0 {
 		lines = append(lines, helpStyle.Render(fmt.Sprintf("%d more waiting", n)))
