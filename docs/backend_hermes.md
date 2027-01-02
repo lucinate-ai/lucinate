@@ -65,9 +65,13 @@ captured from the live gateway (`testdata/events/`). The quirks worth knowing:
 
 - **Deltas are increments; the TUI wants cumulative text.** The translator keeps a
   per-session accumulator — the only state it has.
-- **Aborts are not a separate event.** `session.interrupt` acks `{"status":"interrupted"}`
-  and the turn ends with a `message.complete` whose `status` is `"interrupted"`; the
-  translator branches on that field to emit the aborted event.
+- **An abort must name the execution generation.** Hermes 1.1.2 refuses `session.interrupt`
+  without `execution_generation` (`stale_generation`). Running turns carry it on every event
+  frame. `prompt.submit` usually answers `queued`, so for a moment the newest generation known is
+  the previous turn's, and an interrupt naming that one is accepted and does nothing. The backend
+  therefore waits for a generation newer than the one it held when it submitted.
+- **Aborts are not a separate event.** The turn ends with a `message.complete` whose `status`
+  is `"interrupted"`; the translator branches on that field to emit the aborted event.
 - **Tool events carry a server-supplied `tool_id`** (OpenAI-style `call_…`) on both
   `tool.start` and `tool.complete` — no client-side id pairing needed. Error state is
   `result.error` / `result.exit_code`; there is no `isError` flag on the wire, so the

@@ -16,6 +16,8 @@ type eventEnvelope struct {
 	Type      string          `json:"type"`
 	SessionID string          `json:"session_id"`
 	Payload   json.RawMessage `json:"payload"`
+	// Set on the frames of a running turn.
+	ExecutionGeneration int64 `json:"execution_generation"`
 }
 
 // textPayload covers every event whose payload is just {text}:
@@ -66,6 +68,7 @@ type Translator struct {
 	acc         map[string]*strings.Builder
 	runIDs      map[string]string
 	sessionKeys map[string]string
+	generations map[string]generation
 }
 
 func newTranslator() *Translator {
@@ -73,6 +76,7 @@ func newTranslator() *Translator {
 		acc:         make(map[string]*strings.Builder),
 		runIDs:      make(map[string]string),
 		sessionKeys: make(map[string]string),
+		generations: make(map[string]generation),
 	}
 }
 
@@ -130,6 +134,9 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
 		return nil, nil
 	}
 	sid := env.SessionID
+	if env.ExecutionGeneration > 0 {
+		t.observeGeneration(sid, env.ExecutionGeneration)
+	}
 	runID := t.runIDs[sid]
 	key := t.sessionKey(sid)
 
