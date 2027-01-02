@@ -39,13 +39,19 @@ it reuses the per-connection secret slot the old bearer key occupied.
 **stored** id (`stored_session_id`). The live handle drives `prompt.submit` /
 `session.history` / `session.usage` / `session.interrupt` and dies with the connection; the
 stored id is what `session.list` reports and what `session.resume` takes after a reconnect.
-Three traps discovered live:
+Traps discovered live:
 
 - **Empty sessions aren't listed.** A freshly created session is usable but won't appear in
   `session.list` until it holds a message.
 - **You can't delete an attached session** (`4023 cannot delete an active session`).
   `SessionDelete` closes the live handle first (`session.close`), then deletes by stored id —
   after close, the live handle no longer resolves at all.
+- **A named stored session must be resumed, not created.** `CreateSession` with a key other than
+  the profile's default chat calls `session.resume`. The TUI keeps that key, while notifications
+  name the live id, so the `Translator` records the key beside the run id and labels chat and ask
+  events with it. Without that a resumed session's reply never reaches its view.
+- **Every `prompt.submit` needs a `submission_id`.** Hermes 1.1.2 refuses one without it
+  (`invalid_params`). The turn's run id serves.
 - **`session.usage` reports zeros** even after a completed turn on `v2026.6.5`
   (`cost_status: "unknown"`). The authoritative per-turn usage arrives **inline** on
   `message.complete.payload.usage` — rich (tokens, context %, estimated cost) and free. The

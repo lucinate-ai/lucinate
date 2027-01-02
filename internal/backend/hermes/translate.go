@@ -63,21 +63,31 @@ type toolCompletePayload struct {
 //
 // Not safe for concurrent use: the backend's single event pump owns it.
 type Translator struct {
-	acc    map[string]*strings.Builder
-	runIDs map[string]string
+	acc         map[string]*strings.Builder
+	runIDs      map[string]string
+	sessionKeys map[string]string
 }
 
 func newTranslator() *Translator {
 	return &Translator{
-		acc:    make(map[string]*strings.Builder),
-		runIDs: make(map[string]string),
+		acc:         make(map[string]*strings.Builder),
+		runIDs:      make(map[string]string),
+		sessionKeys: make(map[string]string),
 	}
 }
 
 // SetRun records the run id ChatSend generated for a session, so chat
 // events carry the id the TUI keys its streaming row on.
-func (t *Translator) SetRun(sessionID, runID string) {
+func (t *Translator) SetRun(sessionID, sessionKey, runID string) {
 	t.runIDs[sessionID] = runID
+	t.sessionKeys[sessionID] = sessionKey
+}
+
+func (t *Translator) sessionKey(sessionID string) string {
+	if key := t.sessionKeys[sessionID]; key != "" {
+		return key
+	}
+	return sessionID
 }
 
 // InjectSystemLine splices a "System: …" notice into the session's
@@ -98,7 +108,7 @@ func (t *Translator) InjectSystemLine(sessionID, line string) protocol.Event {
 	b.WriteString("System: ")
 	b.WriteString(line)
 	b.WriteString("\n\n")
-	return chatDeltaEvent(t.runIDs[sessionID], sessionID, b.String())
+	return chatDeltaEvent(t.runIDs[sessionID], t.sessionKey(sessionID), b.String())
 }
 
 // AskCancel is a request.cancel notification: the gateway has withdrawn
@@ -121,6 +131,7 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
 	}
 	sid := env.SessionID
 	runID := t.runIDs[sid]
+	key := t.sessionKey(sid)
 
 	switch env.Type {
 	case "message.start":
@@ -137,16 +148,16 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
 			t.acc[sid] = b
 		}
 		b.WriteString(p.Text)
-		return []protocol.Event{chatDeltaEvent(runID, sid, b.String())}, nil
+		return []protocol.Event{chatDeltaEvent(runID, key, b.String())}, nil
 
 	case "message.complete":
 		var p completePayload
 		_ = json.Unmarshal(env.Payload, &p)
 		delete(t.acc, sid)
 		if p.Status == "interrupted" {
-			return []protocol.Event{chatAbortedEvent(runID, sid)}, nil
+			return []protocol.Event{chatAbortedEvent(runID, key)}, nil
 		}
-		return []protocol.Event{chatFinalEvent(runID, sid, p.Text, p.Usage)}, nil
+		return []protocol.Event{chatFinalEvent(runID, key, p.Text, p.Usage)}, nil
 
 	case "error":
 		var p struct {
@@ -154,7 +165,7 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
 		}
 		_ = json.Unmarshal(env.Payload, &p)
 		delete(t.acc, sid)
-		return []protocol.Event{chatErrorEvent(runID, sid, p.Message)}, nil
+		return []protocol.Event{chatErrorEvent(runID, key, p.Message)}, nil
 
 	case "tool.generating":
 		// Pre-call: the model is still drafting the invocation and no
@@ -224,7 +235,7 @@ func (t *Translator) Translate(n rpc.Notification) ([]protocol.Event, *AskCancel
 		if id == "" {
 			return nil, nil
 		}
-		return []protocol.Event{askCancelEvent(runID, sid, id)}, &AskCancel{SessionID: sid, RequestID: id}
+		return []protocol.Event{askCancelEvent(runID, key, id)}, &AskCancel{SessionID: sid, RequestID: id}
 
 	default:
 		// gateway.ready, session.info, status.update,
