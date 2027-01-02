@@ -24,7 +24,7 @@ No file browsers, no task boards, no dashboards. Just chat.
 - **Streaming responses, conversation history, and multi-agent support**
 - **Create and delete agents** directly from the TUI — gateway-managed for OpenClaw, or local `IDENTITY.md` + `SOUL.md` markdown for OpenAI-compatible backends. Delete is type-the-name to confirm, with an optional "keep files" toggle so you can drop the listing without nuking the content. Hermes profiles are configured server-side via `hermes profile create`
 - **Markdown rendering** for assistant messages
-- **Tool call cards** — when the agent invokes a tool, an inline card shows what's running, what arguments it got, and whether it succeeded or failed (OpenClaw)
+- **Tool call cards** — when the agent invokes a tool, an inline card shows what's running, what arguments it got, and whether it succeeded or failed (OpenClaw and Hermes); `Alt+O` expands what each call returned
 - **Shell commands** — run locally with `!` or remotely on the gateway with `!!`
 - **Message queueing** so you can keep typing while the agent is responding — and if you switch agents or connections with messages still queued, lucinate asks before dropping them
 - **Scroll and copy like a native** — the wheel scrolls history, click-drag selects and copies on release, and `↑`/`↓` recall what you typed. All three, no fighting.
@@ -133,6 +133,7 @@ model come with it.
 | `Ctrl+W` | Delete word |
 | `↑` / `↓` | Recall previously sent messages (bash-style) |
 | `PgUp` / `PgDn` | Scroll chat history |
+| `Alt+O` | Expand or collapse tool output |
 | `Tab` | Show slash-command menu, extend to common prefix, then cycle |
 | `Shift+Tab` | Cycle backward through matches |
 | `Esc` | Cancel the in-progress response; with nothing in flight, back to the agent list |

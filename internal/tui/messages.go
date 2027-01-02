@@ -45,6 +45,10 @@ type toolActivity struct {
 	argsLine string // single-line summary of the tool arguments
 	state    string // "running", "success", "error"
 	errText  string // human-readable detail when state == "error"
+	output   string // sanitised, bounded output for the expanded view
+
+	rendered      string // cached wrapped output at renderedWidth
+	renderedWidth int
 }
 
 // sessionStats holds token usage stats for display.

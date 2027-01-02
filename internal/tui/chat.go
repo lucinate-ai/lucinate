@@ -200,6 +200,7 @@ type chatModel struct {
 	activeRoutine      *activeRoutine
 	recorder           *transcriptRecorder // non-nil while /record on is active; closed and cleared on /record off, session switch, or quit
 	activeTools        []toolActivity      // tools invoked during the current turn, in call order; rendered in the ephemeral strip above the input and cleared at the start of the next turn
+	toolsExpanded      bool                // alt+o: show each call's output after the transcript
 	ask                *pendingAsk         // a gateway approval/clarify question waiting for an answer; rendered above the input
 }
 
@@ -1063,6 +1064,9 @@ func (m chatModel) Update(msg tea.Msg) (chatModel, tea.Cmd) {
 			return m, cmd
 		}
 		switch msg.String() {
+		case "alt+o":
+			m.toggleToolOutput()
+			return m, nil
 		case "esc":
 			if m.pendingNavConfirm != nil {
 				m.pendingNavConfirm = nil
