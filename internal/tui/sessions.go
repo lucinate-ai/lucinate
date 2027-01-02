@@ -433,7 +433,11 @@ func (m sessionsModel) Actions() []Action {
 	if !m.loading && m.err == nil {
 		actions = append(actions, Action{ID: "new-session", Label: "New session", Key: "n"})
 	}
-	actions = append(actions, Action{ID: "back", Label: "Back", Key: "esc"})
+	if m.list.FilterState() == list.FilterApplied {
+		actions = append(actions, Action{ID: "clear-filter", Label: "Clear filter", Key: "esc"})
+	} else {
+		actions = append(actions, Action{ID: "back", Label: "Back", Key: "esc"})
+	}
 	if m.err != nil {
 		actions = append(actions, Action{ID: "retry", Label: "Retry", Key: "r"})
 	}
@@ -465,6 +469,9 @@ func (m sessionsModel) TriggerAction(id string) (sessionsModel, tea.Cmd) {
 		}
 	case "back":
 		return m, func() tea.Msg { return goBackFromSessionsMsg{} }
+	case "clear-filter":
+		m.list.ResetFilter()
+		m.skipHeaders(1)
 	case "retry":
 		if m.err == nil {
 			return m, nil

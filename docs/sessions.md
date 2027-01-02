@@ -90,6 +90,10 @@ browser is gone; returning to the *current* chat instead would bounce the user b
 browser on every Esc. When the active chat originated from the browser, Esc falls back to the
 agent picker — the nearest stable ancestor — and the chat's own Esc returns to the browser.
 
+The browser therefore owns its Esc. An interception in `AppModel` would bypass that rule, and
+would also take the key from the list while it is filtered, where Esc must clear the filter
+first.
+
 ## The source tag names where a session came from
 
 Hermes's `session.list` rows carry a `source` (for example `bot_room`, `cron`, `cli`, `tui`), and
