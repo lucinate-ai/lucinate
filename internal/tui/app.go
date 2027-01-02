@@ -1045,10 +1045,6 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 				m.state = m.configReturn
 				return m, nil
 			}
-			if m.state == viewSessions {
-				m.state = viewChat
-				return m, nil
-			}
 			// viewAskConfig intentionally falls through: its model
 			// handles Esc so the edits are saved before returning.
 		}
