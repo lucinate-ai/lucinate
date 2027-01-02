@@ -65,6 +65,21 @@ Tests pin the contract: `TestMergeHistoryRefresh_PreservesLiveTail`,
 `TestMergeHistoryRefresh_NoLiveTail`, `TestHandleEvent_FinalBumpsGen`,
 `TestHandleEvent_FinalEmptyAckDoesNotBumpGen`. Treat them as a regression fence.
 
+## Streaming deltas: why appending needs ordering and a known base
+
+Newer OpenClaw gateways send the whole reply in `message` only on the first text frame a
+connection receives for a run; later frames carry just the appended `deltaText`. Appending is less
+forgiving than replacing, so two things guard it:
+
+- The SDK dispatches each event on its own goroutine. `internal/client/event_order.go` puts them
+  back into transport `seq` order, skipping a hole only after a short wait.
+- `applyDelta` appends only while no event has been missed since the reply was last updated. The
+  frame `seq` is contiguous per connection; the payload `seq` is per run and has normal gaps, so it
+  cannot be used for this. After a loss the reply waits for the next snapshot or `final`.
+
+`chat.history` reports the in-flight text, but its response cannot be ordered against deltas
+already on their way, so it is not spliced into a live reply.
+
 ## Per-agent header colour: why it's keyed on the agent ID
 
 The header background override is stored against the agent ID under

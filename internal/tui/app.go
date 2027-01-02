@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/a3tai/openclaw-go/protocol"
 
 	"github.com/lucinate-ai/lucinate/internal/backend"
 	"github.com/lucinate-ai/lucinate/internal/config"
@@ -740,6 +741,13 @@ func (m AppModel) update(msg tea.Msg) (AppModel, tea.Cmd) {
 	case ConnStateMsg:
 		m.chatModel.applyConnState(msg)
 		return m, nil
+
+	case GatewayEventMsg:
+		// The active view takes the event below; chat only hears of it here
+		// when another view is in front.
+		if m.state != viewChat {
+			m.chatModel.observeHiddenEvent(protocol.Event(msg))
+		}
 
 	case tea.FocusMsg:
 		m.chatModel.terminalFocused = true
