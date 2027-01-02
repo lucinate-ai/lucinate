@@ -39,13 +39,19 @@ it reuses the per-connection secret slot the old bearer key occupied.
 **stored** id (`stored_session_id`). The live handle drives `prompt.submit` /
 `session.history` / `session.usage` / `session.interrupt` and dies with the connection; the
 stored id is what `session.list` reports and what `session.resume` takes after a reconnect.
-Three traps discovered live:
+Traps discovered live:
 
 - **Empty sessions aren't listed.** A freshly created session is usable but won't appear in
   `session.list` until it holds a message.
 - **You can't delete an attached session** (`4023 cannot delete an active session`).
   `SessionDelete` closes the live handle first (`session.close`), then deletes by stored id —
   after close, the live handle no longer resolves at all.
+- **A named stored session must be resumed, not created.** `CreateSession` with a key other than
+  the profile's default chat calls `session.resume`. The TUI keeps that key, while notifications
+  name the live id, so the `Translator` records the key beside the run id and labels chat and ask
+  events with it. Without that a resumed session's reply never reaches its view.
+- **Every `prompt.submit` needs a `submission_id`.** Hermes 1.1.2 refuses one without it
+  (`invalid_params`). The turn's run id serves.
 - **`session.usage` reports zeros** even after a completed turn on `v2026.6.5`
   (`cost_status: "unknown"`). The authoritative per-turn usage arrives **inline** on
   `message.complete.payload.usage` — rich (tokens, context %, estimated cost) and free. The
@@ -59,9 +65,13 @@ captured from the live gateway (`testdata/events/`). The quirks worth knowing:
 
 - **Deltas are increments; the TUI wants cumulative text.** The translator keeps a
   per-session accumulator — the only state it has.
-- **Aborts are not a separate event.** `session.interrupt` acks `{"status":"interrupted"}`
-  and the turn ends with a `message.complete` whose `status` is `"interrupted"`; the
-  translator branches on that field to emit the aborted event.
+- **An abort must name the execution generation.** Hermes 1.1.2 refuses `session.interrupt`
+  without `execution_generation` (`stale_generation`). Running turns carry it on every event
+  frame. `prompt.submit` usually answers `queued`, so for a moment the newest generation known is
+  the previous turn's, and an interrupt naming that one is accepted and does nothing. The backend
+  therefore waits for a generation newer than the one it held when it submitted.
+- **Aborts are not a separate event.** The turn ends with a `message.complete` whose `status`
+  is `"interrupted"`; the translator branches on that field to emit the aborted event.
 - **Tool events carry a server-supplied `tool_id`** (OpenAI-style `call_…`) on both
   `tool.start` and `tool.complete` — no client-side id pairing needed. Error state is
   `result.error` / `result.exit_code`; there is no `isError` flag on the wire, so the

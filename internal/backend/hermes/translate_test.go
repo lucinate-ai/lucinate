@@ -63,7 +63,7 @@ func decodeToolData(t *testing.T, ev protocol.Event) map[string]any {
 // text plus the inline usage from message.complete.
 func TestTranslate_StreamingTurnAccumulates(t *testing.T) {
 	tr := newTranslator()
-	tr.SetRun("96eb4e8e", "run-1")
+	tr.SetRun("96eb4e8e", "96eb4e8e", "run-1")
 
 	events, ask := tr.Translate(fixtureNotification(t, "message_start"))
 	if len(events) != 0 || ask != nil {

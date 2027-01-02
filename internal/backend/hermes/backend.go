@@ -169,6 +169,7 @@ type Backend struct {
 	active   string              // key of the most recently used session
 	closed   bool
 
+	claimTimeout   time.Duration // how long an abort waits for its turn to start
 	askTimeout     time.Duration
 	pendingAsks    map[string]*pendingAsk // raw JSON-RPC request id → outstanding ask
 	serverRequests []string               // what client.capabilities reported the gateway will send us
@@ -190,13 +191,14 @@ func New(opts Options) (*Backend, error) {
 		opts.AskTimeout = defaultAskTimeout
 	}
 	return &Backend{
-		opts:        opts,
-		events:      make(chan protocol.Event, 64),
-		tr:          newTranslator(),
-		token:       opts.APIKey,
-		sessions:    make(map[string]*session),
-		askTimeout:  opts.AskTimeout,
-		pendingAsks: make(map[string]*pendingAsk),
+		opts:         opts,
+		events:       make(chan protocol.Event, 64),
+		tr:           newTranslator(),
+		token:        opts.APIKey,
+		sessions:     make(map[string]*session),
+		askTimeout:   opts.AskTimeout,
+		claimTimeout: defaultClaimTimeout,
+		pendingAsks:  make(map[string]*pendingAsk),
 	}, nil
 }
 
@@ -413,9 +415,10 @@ func (b *Backend) startApproval(cli *rpc.Client, req rpc.Request) {
 	}
 	b.mu.Lock()
 	b.pendingAsks[string(req.ID)] = pa
+	key := b.tr.sessionKey(pa.sessionID)
 	b.mu.Unlock()
 	go b.watchAskTimeout(cli, pa)
-	b.emit(askAgentEvent(pa))
+	b.emit(askAgentEvent(pa, key))
 }
 
 // startClarify forwards one clarify request. The gateway sends a
@@ -443,16 +446,17 @@ func (b *Backend) startClarify(cli *rpc.Client, req rpc.Request) {
 	}
 	b.mu.Lock()
 	b.pendingAsks[string(req.ID)] = pa
+	key := b.tr.sessionKey(pa.sessionID)
 	b.mu.Unlock()
 	go b.watchAskTimeout(cli, pa)
-	b.emit(askAgentEvent(pa))
+	b.emit(askAgentEvent(pa, key))
 }
 
 // askAgentEvent builds the "ask" agent event for one pending request. The
 // Data keys are the TUI's contract; empty optional fields are omitted.
-func askAgentEvent(pa *pendingAsk) protocol.Event {
+func askAgentEvent(pa *pendingAsk, sessionKey string) protocol.Event {
 	data := map[string]any{
-		"sessionKey": pa.sessionID,
+		"sessionKey": sessionKey,
 		"requestId":  pa.requestID,
 		"token":      string(pa.rpcID),
 		"kind":       pa.method,
@@ -769,6 +773,7 @@ func (b *Backend) resumeActive(ctx context.Context, cli *rpc.Client) {
 	}
 	b.mu.Lock()
 	sess.live = res.SessionID
+	b.tr.seedGeneration(res.SessionID, res.ExecutionGeneration, res.Running)
 	if res.StoredSessionID != "" {
 		sess.stored = res.StoredSessionID
 	}
@@ -868,7 +873,10 @@ func (b *Backend) DeleteAgent(ctx context.Context, params backend.DeleteAgentPar
 type sessionCreateResult struct {
 	SessionID       string `json:"session_id"`
 	StoredSessionID string `json:"stored_session_id"`
-	Info            struct {
+	// Absent on gateways that do not number executions.
+	ExecutionGeneration *int64 `json:"execution_generation"`
+	Running             bool   `json:"running"`
+	Info                struct {
 		Model       string `json:"model"`
 		ProfileName string `json:"profile_name"`
 	} `json:"info"`
@@ -927,10 +935,16 @@ func (b *Backend) SessionsList(ctx context.Context, agentID string) (json.RawMes
 	return json.Marshal(out)
 }
 
-// CreateSession opens a fresh gateway session for the selected profile and
-// returns its live handle as the TUI session key. The stored id is tracked
-// alongside so the session survives a reconnect (and so /status can show it).
+// CreateSession resumes an explicitly selected stored conversation, or creates
+// a fresh gateway session for the selected profile's default chat. The stored
+// id is tracked alongside the live handle to survive reconnects.
 func (b *Backend) CreateSession(ctx context.Context, agentID, key string) (string, error) {
+	if key != "" && key != "main" && key != agentID {
+		if _, err := b.resolve(ctx, key); err != nil {
+			return "", err
+		}
+		return key, nil
+	}
 	cli, err := b.client()
 	if err != nil {
 		return "", err
@@ -956,6 +970,7 @@ func (b *Backend) CreateSession(ctx context.Context, agentID, key string) (strin
 		profile: profile,
 	}
 	b.active = res.SessionID
+	b.tr.seedGeneration(res.SessionID, res.ExecutionGeneration, res.Running)
 	if res.Info.Model != "" {
 		b.model = res.Info.Model
 	}
@@ -1002,6 +1017,7 @@ func (b *Backend) resolve(ctx context.Context, key string) (*session, error) {
 	}
 	b.sessions[key] = sess
 	b.active = key
+	b.tr.seedGeneration(res.SessionID, res.ExecutionGeneration, res.Running)
 	if profile != "" {
 		b.profile = profile
 	}
@@ -1078,13 +1094,14 @@ func (b *Backend) ChatSend(ctx context.Context, sessionKey string, params backen
 		}
 		sess.preambled = true
 	}
-	b.tr.SetRun(sess.live, runID)
+	b.tr.SetRun(sess.live, sessionKey, runID)
+	b.tr.expectTurn(sess.live)
 	b.mu.Unlock()
 
 	var res struct {
 		Status string `json:"status"`
 	}
-	if err := cli.Call(ctx, "prompt.submit", map[string]string{"session_id": sess.live, "text": text}, &res); err != nil {
+	if err := cli.Call(ctx, "prompt.submit", map[string]string{"session_id": sess.live, "text": text, "submission_id": runID}, &res); err != nil {
 		return nil, err
 	}
 	return &protocol.ChatSendResult{RunID: runID, Status: res.Status}, nil
@@ -1109,8 +1126,7 @@ func skillsPreamble(skills []backend.SkillCatalogEntry) string {
 	return sb.String()
 }
 
-// ChatAbort interrupts the turn server-side. The gateway acknowledges
-// with {"status":"interrupted"} and terminates the turn with a
+// ChatAbort interrupts the turn server-side. The gateway terminates the turn with a
 // message.complete whose status is "interrupted", which the Translator
 // surfaces as the aborted event — nothing is synthesised locally.
 func (b *Backend) ChatAbort(ctx context.Context, sessionKey, runID string) error {
@@ -1122,7 +1138,11 @@ func (b *Backend) ChatAbort(ctx context.Context, sessionKey, runID string) error
 	if err != nil {
 		return err
 	}
-	return cli.Call(ctx, "session.interrupt", map[string]string{"session_id": sess.live}, nil)
+	params, err := b.interruptParams(ctx, sess)
+	if err != nil {
+		return err
+	}
+	return cli.Call(ctx, "session.interrupt", params, nil)
 }
 
 // historyMessage tolerates the gateway's transcript shapes: content as
